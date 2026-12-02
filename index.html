@@ -1343,7 +1343,10 @@ function euroUnit(v,materialKey=''){
 function num(v,d=3){return (Number(v)||0).toLocaleString('pt-PT',{minimumFractionDigits:0,maximumFractionDigits:d});}
 function currentExtraMaterial(m){
  const live=(typeof simulatorExtraLibrary!=='undefined'&&Array.isArray(simulatorExtraLibrary))?simulatorExtraLibrary.find(x=>String(x.id)===String(m?.id)):null;
- return live?{...m,name:live.name,price:Number(live.price)||0,priceUnit:live.priceUnit||'kg',qtyUnit:live.qtyUnit||'kg'}:m;
+ if(!live)return m||{};
+ // Usar o preço efetivo à data de hoje, e não apenas o preço-base antigo.
+ const effective=activeDatedPrice(live.priceHistory,live.price);
+ return {...m,name:live.name||m?.name||'Material extra',note:live.note??m?.note??'',price:Number.isFinite(Number(effective))?Number(effective):(Number(m?.price)||0),priceUnit:live.priceUnit||m?.priceUnit||'kg',qtyUnit:live.qtyUnit||m?.qtyUnit||'kg'};
 }
 function concreteRawCost(c){
   // As quantidades vêm de duas colunas distintas do Excel:
@@ -1360,11 +1363,20 @@ function concreteRawCost(c){
   const cementIICost=cementIIQty*cementIIUnitPrice;
   const cementICost=cementIQty*cementIUnitPrice;
   materials+=cementIICost+cementICost;
-  if(Array.isArray(c.customMaterials))materials+=c.customMaterials.reduce((sum,stored)=>{const m=currentExtraMaterial(stored);return sum+Math.max(0,Number(m.qty)||0)*Math.max(0,Number(m.price)||0);},0);
+  // Materiais extra da biblioteca: contabilizar sempre quantidade × preço efetivo.
+  // As unidades são emparelhadas na biblioteca (kg com €/kg; Lt com €/Lt).
+  const extraMaterialsCost=Array.isArray(c.customMaterials)?c.customMaterials.reduce((sum,stored)=>{
+    const m=currentExtraMaterial(stored);
+    const q=Number(String(m.qty??0).replace(',','.'))||0;
+    const p=Number(String(m.price??0).replace(',','.'))||0;
+    const compatible=(m.qtyUnit||'kg')===(m.priceUnit||'kg');
+    return sum+(compatible?Math.max(0,q)*Math.max(0,p):0);
+  },0):0;
+  materials+=extraMaterialsCost;
   const otherAdjuvantQty=Math.max(0,Number(c.otherAdjuvantQty)||0),otherAdjuvantPrice=Math.max(0,Number(c.otherAdjuvantPrice)||0);
   const otherAdjuvantCost=otherAdjuvantQty*otherAdjuvantPrice;materials+=otherAdjuvantCost;
   const energy=price('energy'), operations=price('operations');
-  return {materials,cementIIQty,cementIQty,cementIIUnitPrice,cementIUnitPrice,cementIICost,cementICost,otherAdjuvantQty,otherAdjuvantPrice,otherAdjuvantCost,energy,operations,total:materials+energy+operations};
+  return {materials,extraMaterialsCost,cementIIQty,cementIQty,cementIIUnitPrice,cementIUnitPrice,cementIICost,cementICost,otherAdjuvantQty,otherAdjuvantPrice,otherAdjuvantCost,energy,operations,total:materials+energy+operations};
 }
 function concreteSalePrice(c){const cost=concreteRawCost(c).total;return cost*(1+(Number(c.margin??23)||0)/100)+(Number(c.transport??14)||0);}
 function concreteBreakdown(c){
@@ -1383,7 +1395,7 @@ function concreteBreakdown(c){
   const qty=Number(c[k])||0,unit=Number(concreteCosts[k])||0;
   if(qty)lines.push(`${label}: ${num(qty)} kg × ${euroUnit(unit,k)} = ${euro(qty*unit)}`);
  });
- (Array.isArray(c.customMaterials)?c.customMaterials:[]).forEach(stored=>{const m=currentExtraMaterial(stored);const q=Number(m.qty)||0;if(q>0){const unitCost=(Number(m.price)||0)*q;const priceLabel=Number(m.price||0).toLocaleString('pt-PT',{minimumFractionDigits:5,maximumFractionDigits:5})+' '+(m.priceUnit==='lt'?'€/lt':'€/kg');lines.push(`${m.name||'Material extra'}${m.note?' — '+m.note:''}: ${num(q)} ${m.qtyUnit==='lt'?'Lt':'kg'} × ${priceLabel} = ${euro(unitCost)}`);}});
+ (Array.isArray(c.customMaterials)?c.customMaterials:[]).forEach(stored=>{const m=currentExtraMaterial(stored);const q=Number(m.qty)||0;if(q>0){const unitCost=(Number(String(m.price??0).replace(',','.'))||0)*q;const priceLabel=(Number(String(m.price??0).replace(',','.'))||0).toLocaleString('pt-PT',{minimumFractionDigits:5,maximumFractionDigits:5})+' '+(m.priceUnit==='lt'?'€/lt':'€/kg');lines.push(`${m.name||'Material extra'}${m.note?' — '+m.note:''}: ${num(q)} ${m.qtyUnit==='lt'?'Lt':'kg'} × ${priceLabel} = ${euro(unitCost)}`);}});
  if((Number(c.cementII)||0)===0&&(Number(c.cementI)||0)>0)lines.unshift('⚠️ Esta composição utiliza apenas CEM I 52,5R; não foi contabilizado CEM II 42,5R.');
  else if((Number(c.cementII)||0)>0&&(Number(c.cementI)||0)>0)lines.unshift('Esta composição utiliza os dois cimentos; cada quantidade é valorizada ao preço unitário respetivo.');
  if((Number(c.otherAdjuvantQty)||0)>0&&String(c.otherAdjuvantName||'').trim())lines.push(`${String(c.otherAdjuvantName).trim()}: ${num(c.otherAdjuvantQty)} kg × ${euroUnit(c.otherAdjuvantPrice||0,'otherAdjuvant')} = ${euro((Number(c.otherAdjuvantQty)||0)*(Number(c.otherAdjuvantPrice)||0))}`);
@@ -1622,7 +1634,10 @@ function readSimulator(){
 function calcSimulator(){
  const c=readSimulator();if(!c.name){alert('Indica a designação da composição.');$('simName').focus();return}
  const raw=concreteRawCost(c),sale=concreteSalePrice(c);concreteSimulatorDraft=c;
- $('simResult').textContent=`Custo das matérias-primas/adjuvantes: ${euro(raw.materials)}/m³\nEnergia: ${euro(raw.energy)}/m³\nCustos operacionais: ${euro(raw.operations)}/m³\nCusto total de produção: ${euro(raw.total)}/m³\nMargem (${num(c.margin,1)}%): ${euro(raw.total*c.margin/100)}/m³\nTransporte: ${euro(c.transport)}/m³\nPreço de venda estimado: ${euro(sale)}/m³`;
+ // Mostrar a memória de cálculo completa, material a material, usando exatamente
+ // os mesmos valores e preços unitários que alimentam o custo total.
+ const detail=concreteBreakdown(c);
+ $('simResult').innerHTML=`<div style="font-weight:800;margin-bottom:8px">Discriminação do custo de produção (€/m³)</div><div style="line-height:1.75">${detail}</div><div style="margin-top:9px;padding-top:8px;border-top:1px solid #cbd8d1;font-size:11px;color:#52635a">Os custos individuais apresentados são os mesmos utilizados no cálculo do custo total.</div>`;
  $('simSave').disabled=false;
 }
 $('simPdf').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'download')});$('simWhatsapp').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'whatsapp')});$('simEmail').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'email')});
