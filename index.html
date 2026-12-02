@@ -528,6 +528,7 @@ async function connectCloudSession(user){
     const cloudBreakdowns=Array.isArray(cloudData.breakdownRecords)?cloudData.breakdownRecords:[];
     const cloudMaintenance=Array.isArray(cloudData.maintenanceRecords)?cloudData.maintenanceRecords:[];
     const cloudCalibrations=Array.isArray(cloudData.calibrationRecords)?cloudData.calibrationRecords:[];
+    const cloudExtraMaterials=Array.isArray(cloudData.concreteData?.extraMaterials)?cloudData.concreteData.extraMaterials:[];
     // Preservar todos os registos locais que ainda não estejam na nuvem.
     const mergedBreakdowns=mergeById(cloudBreakdowns,localBreakdownsBeforeSync);
     const mergedMaintenance=mergeById(cloudMaintenance,localMaintenanceBeforeSync);
@@ -535,9 +536,11 @@ async function connectCloudSession(user){
     applyBackup({...cloudData,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations});
     cloudReady=true;
     try{if(window.restradasManualLibrary)await window.restradasManualLibrary.importAll(mergedPdfs)}catch(e){console.error("Erro ao restaurar PDFs da nuvem",e);cloudStatus("Dados ligados, mas alguns PDFs não foram restaurados neste dispositivo.");}
-    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length){
+    const mergedExtraMaterials=Array.isArray(getConcreteBackup()?.extraMaterials)?getConcreteBackup().extraMaterials:[];
+    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedExtraMaterials.length>cloudExtraMaterials.length){
       queueCloudSave();
       const recovered=[];
+      if(mergedExtraMaterials.length>cloudExtraMaterials.length)recovered.push('materiais da biblioteca');
       if(mergedBreakdowns.length>cloudBreakdowns.length)recovered.push("avarias");
       if(mergedMaintenance.length>cloudMaintenance.length)recovered.push("manutenções");
       if(mergedCalibrations.length>cloudCalibrations.length)recovered.push("calibrações/ensaios");
@@ -1283,7 +1286,22 @@ const concreteMaterialMeta=[
 function getConcreteBackup(){return {compositions:concreteCompositions,costs:concreteCosts,priceHistory:concretePriceHistory,extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[])};}
 function applyConcreteBackup(data){
   if(Array.isArray(data.compositions))concreteCompositions=data.compositions;
-  if(data.costs&&typeof data.costs==='object')concreteCosts={...CONCRETE_DEFAULT_COSTS,...data.costs};if(data.priceHistory&&typeof data.priceHistory==='object'){concretePriceHistory=data.priceHistory;saveConcretePriceHistory();}if(Array.isArray(data.extraMaterials)&&typeof simulatorExtraLibrary!=='undefined'){simulatorExtraLibrary=data.extraMaterials;try{localStorage.setItem(SIM_MATERIAL_LIBRARY_KEY,JSON.stringify(simulatorExtraLibrary));}catch(e){}}
+  if(data.costs&&typeof data.costs==='object')concreteCosts={...CONCRETE_DEFAULT_COSTS,...data.costs};if(data.priceHistory&&typeof data.priceHistory==='object'){concretePriceHistory=data.priceHistory;saveConcretePriceHistory();}
+  // A biblioteca extra existe também no armazenamento local. Nunca substituir a cópia
+  // local por uma cópia antiga/vazia da nuvem: juntar por ID e, como salvaguarda, por nome.
+  if(Array.isArray(data.extraMaterials)&&typeof simulatorExtraLibrary!=='undefined'){
+    const remote=data.extraMaterials;
+    const merged=remote.map(m=>({...m}));
+    const ids=new Set(merged.map(m=>String(m.id||'' )).filter(Boolean));
+    const names=new Set(merged.map(m=>String(m.name||'').trim().toLocaleLowerCase('pt-PT')).filter(Boolean));
+    (Array.isArray(simulatorExtraLibrary)?simulatorExtraLibrary:[]).forEach(local=>{
+      const id=String(local.id||'');
+      const name=String(local.name||'').trim().toLocaleLowerCase('pt-PT');
+      if((!id||!ids.has(id))&&(!name||!names.has(name))){merged.push({...local});if(id)ids.add(id);if(name)names.add(name);}
+    });
+    simulatorExtraLibrary=merged;
+    try{localStorage.setItem(SIM_MATERIAL_LIBRARY_KEY,JSON.stringify(simulatorExtraLibrary));}catch(e){console.error('Não foi possível atualizar a biblioteca local:',e)}
+  }
   try{localStorage.setItem(CONCRETE_KEY,JSON.stringify(concreteCompositions));localStorage.setItem(CONCRETE_COST_KEY,JSON.stringify(concreteCosts));}catch(e){}
   if(typeof renderConcrete==='function'){renderConcrete();renderConcreteCosts();renderProposalRows();}
 }
