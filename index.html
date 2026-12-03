@@ -567,6 +567,8 @@ async function connectCloudSession(user){
   const localMaintenanceBeforeSync=mergeById(maintenanceRecords,readLocalArray(MAINT_KEY));
   const localCalibrationsBeforeSync=mergeById(calibrationRecords,readLocalArray(CAL_KEY));
   const localBreakdownsBeforeSync=mergeById(breakdownRecords,readLocalArray(BREAKDOWN_KEY));
+  // A agenda também tem de ser preservada antes de carregar a cópia remota.
+  const localCalendarBeforeSync=mergeById(calendarEvents,readLocalArray(CALENDAR_KEY));
   cloudUser=user;cloudReady=false;
   document.getElementById("cloudLoginForm").classList.add("hidden");
   document.getElementById("cloudLogout").classList.remove("hidden");
@@ -588,22 +590,25 @@ async function connectCloudSession(user){
     const cloudBreakdowns=Array.isArray(cloudData.breakdownRecords)?cloudData.breakdownRecords:[];
     const cloudMaintenance=Array.isArray(cloudData.maintenanceRecords)?cloudData.maintenanceRecords:[];
     const cloudCalibrations=Array.isArray(cloudData.calibrationRecords)?cloudData.calibrationRecords:[];
+    const cloudCalendar=Array.isArray(cloudData.calendarEvents)?cloudData.calendarEvents:[];
     const cloudExtraMaterials=Array.isArray(cloudData.concreteData?.extraMaterials)?cloudData.concreteData.extraMaterials:[];
     // Preservar todos os registos locais que ainda não estejam na nuvem.
     const mergedBreakdowns=mergeById(cloudBreakdowns,localBreakdownsBeforeSync);
     const mergedMaintenance=mergeById(cloudMaintenance,localMaintenanceBeforeSync);
     const mergedCalibrations=mergeById(cloudCalibrations,localCalibrationsBeforeSync);
-    applyBackup({...cloudData,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations});
+    const mergedCalendar=mergeById(cloudCalendar,localCalendarBeforeSync);
+    applyBackup({...cloudData,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations,calendarEvents:mergedCalendar});
     cloudReady=true;
     try{if(window.restradasManualLibrary)await window.restradasManualLibrary.importAll(mergedPdfs)}catch(e){console.error("Erro ao restaurar PDFs da nuvem",e);cloudStatus("Dados ligados, mas alguns PDFs não foram restaurados neste dispositivo.");}
     const mergedExtraMaterials=Array.isArray(getConcreteBackup()?.extraMaterials)?getConcreteBackup().extraMaterials:[];
-    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedExtraMaterials.length>cloudExtraMaterials.length){
+    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedCalendar.length>cloudCalendar.length || mergedExtraMaterials.length>cloudExtraMaterials.length){
       queueCloudSave();
       const recovered=[];
       if(mergedExtraMaterials.length>cloudExtraMaterials.length)recovered.push('materiais da biblioteca');
       if(mergedBreakdowns.length>cloudBreakdowns.length)recovered.push("avarias");
       if(mergedMaintenance.length>cloudMaintenance.length)recovered.push("manutenções");
       if(mergedCalibrations.length>cloudCalibrations.length)recovered.push("calibrações/ensaios");
+      if(mergedCalendar.length>cloudCalendar.length)recovered.push("reuniões e acontecimentos da agenda");
       cloudStatus(recovered.length?"A recuperar "+recovered.join(", ")+" locais e a sincronizar com a nuvem…":"A sincronizar documentos PDF entre dispositivos…");
     }else{
       cloudStatus("Ligado e sincronizado. Podes usar o PC e o iPhone.");
@@ -615,7 +620,7 @@ async function connectCloudSession(user){
       queueCloudSave();
       cloudStatus("A enviar os PDFs deste dispositivo para a nuvem…");
     }else{
-      const localHasData=tasks.length>0||maintenanceRecords.length>0||calibrationRecords.length>0||breakdownRecords.length>0;
+      const localHasData=tasks.length>0||maintenanceRecords.length>0||calibrationRecords.length>0||breakdownRecords.length>0||calendarEvents.length>0;
       if(localHasData){
         if(confirm("Ainda não existem dados na nuvem. Queres copiar para o Supabase os dados que estão guardados neste dispositivo?")){
           queueCloudSave();cloudStatus("A enviar os dados deste dispositivo para a nuvem…");
@@ -737,7 +742,17 @@ function renderTodayPanel(){
 }
 function calendarDateLabel(value){if(!value)return '';const d=new Date(value+'T12:00:00');return d.toLocaleDateString('pt-PT',{weekday:'short',day:'2-digit',month:'long',year:'numeric'});}
 function dayDiff(date){const today=new Date(localToday()+'T00:00:00'),target=new Date(date+'T00:00:00');return Math.round((target-today)/86400000);}
-function saveCalendarEvents(){localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));renderCalendar();renderCalendarReminders();queueCloudSave();}
+function saveCalendarEvents(){
+  // Guardar primeiro no dispositivo e forçar a sincronização quando há sessão ativa.
+  localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
+  renderCalendar();renderCalendarReminders();
+  if(cloudUser&&cloudReady){
+    flushCloudSave().catch(err=>{
+      console.error("Erro ao sincronizar a agenda:",err);
+      cloudStatus("Agenda guardada neste dispositivo, mas a sincronização falhou: "+(err.message||"verifica a ligação à internet."));
+    });
+  }else queueCloudSave();
+}
 function renderCalendar(){
  const grid=$('calendarGrid');if(!grid)return;
  const year=calendarViewDate.getFullYear(),month=calendarViewDate.getMonth();
