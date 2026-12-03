@@ -293,6 +293,7 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
       <button class="filter" data-ctab="simulator">Simulador rápido</button>
       <button class="filter" data-ctab="proposal">Proposta comercial</button>
       <button class="filter" data-ctab="compliance">Conformidade do betão (teste)</button>
+      <button class="filter" data-ctab="planning">Planeamento de Betão</button>
     </div>
     <div id="concreteCompositionsTab">
       <div class="formgrid">
@@ -358,6 +359,33 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
       <button class="primary" type="button" id="simCalculate">Calcular custo da composição</button>
       <div class="formgrid" style="margin-top:8px"><button class="secondary" type="button" id="simPdf">Gerar PDF das quantidades</button><button class="secondary" type="button" id="simWhatsapp">PDF + WhatsApp</button><button class="secondary" type="button" id="simEmail">PDF + Email</button></div>
       <button class="secondary" type="button" id="simSave" style="width:100%;margin-top:8px" disabled>Guardar no módulo</button>
+    </div>
+
+    <div id="concretePlanningTab" class="hidden">
+      <div class="panel" style="background:#f8fbf9">
+        <div class="panelhead"><div><h3 style="margin:0">Planeamento de Betão</h3><div class="sub">Pedidos organizados por ano, mês e dia. Cada linha corresponde a um pedido completo.</div></div></div>
+        <div class="formgrid">
+          <div><label for="planningDate">Data do pedido</label><input id="planningDate" type="date"></div>
+          <div><label for="planningMonthFilter">Consultar mês</label><input id="planningMonthFilter" type="month"></div>
+          <div><label for="planningClientImport">Importar clientes e obras (Excel)</label><input id="planningClientImport" type="file" accept=".xlsx,.xls"></div>
+          <div><label for="planningClient">Cliente</label><select id="planningClient"><option value="">Selecionar cliente…</option></select></div>
+          <div><label for="planningWork">Local da obra</label><select id="planningWork"><option value="">Selecionar obra…</option></select></div>
+          <div><label for="planningNewClient">Novo cliente</label><input id="planningNewClient" placeholder="Nome do cliente"></div>
+          <div><label for="planningNewNif">NIF</label><input id="planningNewNif" placeholder="NIF" inputmode="numeric"></div>
+          <div><label for="planningNewWork">Nova obra</label><input id="planningNewWork" placeholder="Designação da obra"></div>
+          <div><label for="planningNewWorkLocation">Localização da obra (opcional)</label><input id="planningNewWorkLocation" placeholder="Localização"></div>
+          <div class="full"><button type="button" class="secondary" id="planningAddClientWork">Adicionar cliente/obra à biblioteca</button></div>
+          <div><label for="planningTruck">Camiões</label><input id="planningTruck" placeholder="Identificação dos camiões"></div>
+          <div><label for="planningTime">Hora</label><input id="planningTime" type="time"></div>
+          <div><label for="planningConcrete">Tipo de betão</label><select id="planningConcrete"><option value="">Selecionar composição…</option></select></div>
+          <div><label for="planningQty">Quantidade pedida (m³)</label><input id="planningQty" type="number" min="0" step="0.1"></div>
+          <div><label for="planningLoaded">Quantidade carregada (m³)</label><input id="planningLoaded" type="number" min="0" step="0.1" value="0"></div>
+          <div class="full"><label for="planningNotes">Observações</label><textarea id="planningNotes" rows="2" placeholder="Observações do pedido"></textarea></div>
+          <div class="full"><button type="button" id="planningSave" style="width:100%">Adicionar pedido ao planeamento</button><button type="button" class="secondary hidden" id="planningCancelEdit" style="width:100%;margin-top:6px">Cancelar edição</button></div>
+        </div>
+      </div>
+      <div class="panel"><div class="panelhead"><div><h3 style="margin:0">Pedidos por mês e dia</h3><div class="sub" id="planningSummary">Sem pedidos registados.</div></div></div><div id="planningList"></div></div>
+      <div class="panel"><div class="panelhead"><div><h3 style="margin:0">Biblioteca de clientes e obras</h3><div class="sub">Cada cliente pode ter várias obras. A seleção da obra depende do cliente escolhido.</div></div></div><div id="planningClientLibrary"></div></div>
     </div>
     <div id="concreteComplianceTab" class="hidden">
       <div class="panel" style="padding:14px;background:#f8fbf9;margin:8px 0">
@@ -1283,8 +1311,10 @@ const concreteMaterialMeta=[
  ['serenis','Chryso SERENIS','kg/m³','€/kg'],['plast700','Chryso Plast 700','kg/m³','€/kg'],
  ['optima88','Chryso Optima 88','kg/m³','€/kg'],['tard33','Chryso TARD33','kg/m³','€/kg']
 ];
-function getConcreteBackup(){return {compositions:concreteCompositions,costs:concreteCosts,priceHistory:concretePriceHistory,extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[])};}
+function getConcreteBackup(){return {compositions:concreteCompositions,costs:concreteCosts,priceHistory:concretePriceHistory,extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[])};}
 function applyConcreteBackup(data){
+  if(Array.isArray(data.planningRecords)&&typeof planningRecords!=='undefined'){planningRecords=data.planningRecords;try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));}catch(e){}}
+  if(Array.isArray(data.planningClients)&&typeof planningClients!=='undefined'){planningClients=data.planningClients;try{localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){}}
   if(Array.isArray(data.compositions))concreteCompositions=data.compositions;
   if(data.costs&&typeof data.costs==='object')concreteCosts={...CONCRETE_DEFAULT_COSTS,...data.costs};if(data.priceHistory&&typeof data.priceHistory==='object'){concretePriceHistory=data.priceHistory;saveConcretePriceHistory();}
   // A biblioteca extra existe também no armazenamento local. Nunca substituir a cópia
@@ -2085,11 +2115,12 @@ $('concreteClose').onclick=()=>{ $('concretePanel').classList.add('hidden');docu
 $('concreteEditClose').onclick=()=>$('concreteEditPanel').classList.add('hidden');
 $('concreteEditSave').onclick=saveConcreteEdit;
 function setConcreteTab(tab){
- const map={compositions:'concreteCompositionsTab',materials:'concreteMaterialsTab',simulator:'concreteSimulatorTab',proposal:'concreteProposalTab',compliance:'concreteComplianceTab'};
+ const map={compositions:'concreteCompositionsTab',materials:'concreteMaterialsTab',simulator:'concreteSimulatorTab',proposal:'concreteProposalTab',compliance:'concreteComplianceTab',planning:'concretePlanningTab'};
  if(!Object.prototype.hasOwnProperty.call(map,tab))tab='compositions';
  Object.entries(map).forEach(([key,id])=>{const el=$(id);if(el)el.classList.toggle('hidden',key!==tab);});
  document.querySelectorAll('#concreteTabs [data-ctab]').forEach(btn=>{const active=btn.dataset.ctab===tab;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false');});
  if(tab==='compliance'&&typeof renderComplianceUI==='function')renderComplianceUI();
+ if(tab==='planning'&&typeof renderPlanning==='function')renderPlanning();
  if(tab==='materials'&&typeof renderSimulatorLibrary==='function')renderSimulatorLibrary();
  if(tab==='simulator'&&typeof renderSimulatorFields==='function')renderSimulatorFields();
 }
@@ -2252,5 +2283,30 @@ loadConcreteData();renderConcrete();renderConcreteCosts();renderProposalRows();r
  overlay.addEventListener('click',e=>{if(e.target===overlay)shut();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.classList.contains('hidden'))shut();});
 })();
+
+// Planeamento de Betão
+const PLANNING_RECORDS_KEY='restradasPlaneamentoBetaoPedidosV1',PLANNING_CLIENTS_KEY='restradasPlaneamentoBetaoClientesV1';
+let planningRecords=[],planningClients=[],planningEditingId=null;
+try{const x=JSON.parse(localStorage.getItem(PLANNING_RECORDS_KEY)||'[]');if(Array.isArray(x))planningRecords=x;}catch(e){}
+try{const x=JSON.parse(localStorage.getItem(PLANNING_CLIENTS_KEY)||'[]');if(Array.isArray(x))planningClients=x;}catch(e){}
+function savePlanningData(){try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){alert('Não foi possível guardar os dados localmente.');}if(typeof queueCloudSave==='function')queueCloudSave();}
+function pEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderPlanningClients(){const sel=$('planningClient');if(!sel)return;const cur=sel.value;sel.innerHTML='<option value="">Selecionar cliente…</option>'+planningClients.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).map(c=>`<option value="${pEsc(c.id)}">${pEsc(c.name)}${c.nif?' · NIF '+pEsc(c.nif):''}</option>`).join('');if(planningClients.some(c=>c.id===cur))sel.value=cur;renderPlanningWorks();renderPlanningClientLibrary();}
+function renderPlanningWorks(){const sel=$('planningWork');if(!sel)return;const c=planningClients.find(x=>x.id===$('planningClient').value),cur=sel.value;sel.innerHTML='<option value="">Selecionar obra…</option>'+(c?(c.works||[]).map(w=>`<option value="${pEsc(w.id)}">${pEsc(w.name)}${w.location?' — '+pEsc(w.location):''}</option>`).join(''):'');if(c&&(c.works||[]).some(w=>w.id===cur))sel.value=cur;}
+function renderPlanningConcrete(){const sel=$('planningConcrete');if(!sel)return;const cur=sel.value;sel.innerHTML='<option value="">Selecionar composição…</option>'+(concreteCompositions||[]).map(c=>`<option value="${pEsc(c.code||c.name)}">${pEsc([c.code,c.name].filter(Boolean).join(' — '))}</option>`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
+function renderPlanningClientLibrary(){const el=$('planningClientLibrary');if(!el)return;el.innerHTML=planningClients.length?planningClients.map(c=>`<div class="task record" style="margin:8px 0;padding:9px;border:1px solid var(--line);border-radius:9px"><div><strong>${pEsc(c.name)}</strong><div class="sub">NIF: ${pEsc(c.nif||'—')} · ${(c.works||[]).length} obra(s)</div><div class="sub">${(c.works||[]).map(w=>pEsc(w.name)+(w.location?' — '+pEsc(w.location):'')).join(' | ')}</div></div><div><button type="button" class="secondary" data-paddwork="${pEsc(c.id)}">+ Obra</button></div></div>`).join(''):'<div class="sub">Biblioteca vazia. Importa um Excel ou adiciona um cliente e obra.</div>';}
+function renderPlanningList(){const el=$('planningList');if(!el)return;const m=$('planningMonthFilter').value,rows=planningRecords.filter(r=>!m||r.date.startsWith(m)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));const q=rows.reduce((n,r)=>n+(+r.qty||0),0),l=rows.reduce((n,r)=>n+(+r.loaded||0),0);$('planningSummary').textContent=`${rows.length} pedido(s) · ${q.toLocaleString('pt-PT')} m³ pedidos · ${l.toLocaleString('pt-PT')} m³ carregados · ${Math.max(0,q-l).toLocaleString('pt-PT')} m³ em falta`;const groups={};rows.forEach(r=>(groups[r.date]??=[]).push(r));el.innerHTML=rows.length?Object.entries(groups).map(([d,rs])=>`<section style="margin:12px 0"><div style="background:#e8f3ed;padding:9px;border-radius:8px;font-weight:700">${new Date(d+'T12:00:00').toLocaleDateString('pt-PT',{weekday:'long',day:'2-digit',month:'long',year:'numeric'})}</div><div style="overflow:auto"><table style="width:100%;min-width:950px;border-collapse:collapse;font-size:12px"><thead><tr>${['Camiões','Hora','Cliente','Local da obra','Tipo de betão','Pedida m³','Carregada m³','Em falta m³','Observações',''].map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rs.map(r=>`<tr><td>${pEsc(r.truck)}</td><td>${pEsc(r.time)}</td><td>${pEsc(r.clientName)}</td><td>${pEsc(r.workName)}</td><td>${pEsc(r.concreteName)}</td><td>${r.qty}</td><td>${r.loaded}</td><td>${Math.max(0,r.qty-r.loaded)}</td><td>${pEsc(r.notes)}</td><td><button class="secondary" data-pedit="${r.id}">Editar</button> <button class="secondary" data-pdel="${r.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div></section>`).join(''):'<div class="sub">Não existem pedidos para o mês selecionado.</div>';}
+function renderPlanning(){renderPlanningClients();renderPlanningConcrete();renderPlanningList();}
+function resetPlanning(){planningEditingId=null;['planningTruck','planningTime','planningQty','planningNotes'].forEach(id=>$(id).value='');$('planningLoaded').value='0';$('planningSave').textContent='Adicionar pedido ao planeamento';$('planningCancelEdit').classList.add('hidden');}
+$('planningClient').addEventListener('change',renderPlanningWorks);
+$('planningAddClientWork').addEventListener('click',()=>{const name=$('planningNewClient').value.trim(),nif=$('planningNewNif').value.trim(),work=$('planningNewWork').value.trim(),loc=$('planningNewWorkLocation').value.trim();if(!name||!nif){alert('Indica nome e NIF do cliente.');return;}let c=planningClients.find(x=>String(x.nif).replace(/\s/g,'')===nif.replace(/\s/g,''));if(!c){c={id:'cli-'+Date.now(),name,nif,works:[]};planningClients.push(c);}else{c.name=name;c.nif=nif;c.works=c.works||[];}if(work&&!c.works.some(w=>w.name.toLowerCase()===work.toLowerCase()))c.works.push({id:'work-'+Date.now(),name:work,location:loc});savePlanningData();['planningNewClient','planningNewNif','planningNewWork','planningNewWorkLocation'].forEach(id=>$(id).value='');renderPlanningClients();$('planningClient').value=c.id;renderPlanningWorks();});
+$('planningSave').addEventListener('click',()=>{const date=$('planningDate').value,c=planningClients.find(x=>x.id===$('planningClient').value),w=c&&(c.works||[]).find(x=>x.id===$('planningWork').value),code=$('planningConcrete').value,comp=(concreteCompositions||[]).find(x=>String(x.code||x.name)===code),qty=Number($('planningQty').value),loaded=Number($('planningLoaded').value||0);if(!date||!c||!w||!comp||!Number.isFinite(qty)||qty<=0||!Number.isFinite(loaded)||loaded<0){alert('Preenche data, cliente, obra, tipo de betão e quantidades válidas.');return;}const r={id:planningEditingId||'pedido-'+Date.now(),date,truck:$('planningTruck').value.trim(),time:$('planningTime').value,clientId:c.id,clientName:c.name,nif:c.nif,workId:w.id,workName:w.name,concreteCode:comp.code||'',concreteName:[comp.code,comp.name].filter(Boolean).join(' — '),qty,loaded,notes:$('planningNotes').value.trim()};if(planningEditingId){const i=planningRecords.findIndex(x=>x.id===planningEditingId);if(i>=0)planningRecords[i]=r;}else planningRecords.push(r);savePlanningData();resetPlanning();renderPlanningList();});
+$('planningCancelEdit').addEventListener('click',resetPlanning);$('planningMonthFilter').addEventListener('change',renderPlanningList);
+$('planningList').addEventListener('click',e=>{const ed=e.target.closest('[data-pedit]'),del=e.target.closest('[data-pdel]');if(del){if(confirm('Eliminar este pedido?')){planningRecords=planningRecords.filter(x=>x.id!==del.dataset.pdel);savePlanningData();renderPlanningList();}return;}if(ed){const r=planningRecords.find(x=>x.id===ed.dataset.pedit);if(!r)return;planningEditingId=r.id;$('planningDate').value=r.date;$('planningTruck').value=r.truck;$('planningTime').value=r.time;$('planningClient').value=r.clientId;renderPlanningWorks();$('planningWork').value=r.workId;$('planningConcrete').value=r.concreteCode||'';$('planningQty').value=r.qty;$('planningLoaded').value=r.loaded;$('planningNotes').value=r.notes;$('planningSave').textContent='Guardar alterações';$('planningCancelEdit').classList.remove('hidden');}});
+$('planningClientLibrary').addEventListener('click',e=>{const b=e.target.closest('[data-paddwork]');if(!b)return;const c=planningClients.find(x=>x.id===b.dataset.paddwork),name=prompt('Nome da nova obra:');if(!c||!name?.trim())return;const location=prompt('Localização da obra (opcional):')||'';c.works=c.works||[];c.works.push({id:'work-'+Date.now(),name:name.trim(),location});savePlanningData();renderPlanningClients();});
+$('planningClientImport').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});let n=0,w=0;wb.SheetNames.forEach(sh=>XLSX.utils.sheet_to_json(wb.Sheets[sh],{defval:''}).forEach(row=>{const keys=Object.keys(row),key=terms=>keys.find(k=>terms.some(t=>k.toLowerCase().includes(t))),nk=key(['cliente','nome']),fk=key(['nif']),wk=key(['obra','local']),lk=key(['localização','localizacao','morada']);const name=nk?String(row[nk]).trim():'';if(!name)return;const nif=fk?String(row[fk]).trim():'';let c=planningClients.find(x=>(nif&&x.nif===nif)||x.name.toLowerCase()===name.toLowerCase());if(!c){c={id:'cli-'+Date.now()+'-'+Math.random(),name,nif,works:[]};planningClients.push(c);n++;}else{if(nif)c.nif=nif;c.name=name;c.works=c.works||[];}const wn=wk?String(row[wk]).trim():'';if(wn&&!c.works.some(x=>x.name.toLowerCase()===wn.toLowerCase())){c.works.push({id:'work-'+Date.now()+'-'+Math.random(),name:wn,location:lk?String(row[lk]).trim():''});w++;}}));savePlanningData();renderPlanning();alert(`Importação concluída: ${n} clientes e ${w} obras novas. Os dados existentes foram preservados.`);}catch(err){alert('Erro ao importar Excel: '+err.message);}finally{e.target.value='';}});
+
+
+document.addEventListener('DOMContentLoaded',()=>{const d=new Date().toISOString().slice(0,10);if($('planningDate'))$('planningDate').value=d;if($('planningMonthFilter'))$('planningMonthFilter').value=d.slice(0,7);setTimeout(()=>{if(typeof renderPlanning==='function')renderPlanning();},1000);});
 </script>
 </body></html>
