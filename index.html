@@ -99,6 +99,18 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
 @media(max-width:700px){#concreteCostFields .price-material-row{grid-template-columns:minmax(145px,1.2fr) minmax(95px,.72fr) auto auto minmax(140px,.9fr)!important;min-width:590px!important;gap:0 8px!important}}
 
 </style>
+
+<style id="planning-entry-table-style">
+#concretePlanningTab .planning-entry-table th{background:#e8f3ed;color:#173b32;text-align:left;padding:9px 7px;border-bottom:1px solid var(--line);white-space:nowrap}
+#concretePlanningTab .planning-entry-table td{padding:7px;border-bottom:1px solid var(--line);vertical-align:middle}
+#concretePlanningTab .planning-entry-table input,#concretePlanningTab .planning-entry-table select{width:100%;min-width:90px;min-height:36px;padding:7px;font-size:12px}
+#concretePlanningTab .planning-entry-table td:nth-child(1){min-width:150px}
+#concretePlanningTab .planning-entry-table td:nth-child(3){min-width:170px}
+#concretePlanningTab .planning-entry-table td:nth-child(4){min-width:170px}
+#concretePlanningTab .planning-entry-table td:nth-child(5){min-width:180px}
+#concretePlanningTab .planning-entry-table td:nth-child(8){min-width:190px}
+#concretePlanningTab #planningSave{white-space:nowrap;padding:8px 10px;font-size:12px}
+</style>
 </head>
 <body>
 <section id="cloudPanel" style="max-width:760px;margin:12px auto;padding:14px;background:#fff;border:1px solid #e0e7e3;border-radius:16px">
@@ -363,26 +375,41 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
 
     <div id="concretePlanningTab" class="hidden">
       <div class="panel" style="background:#f8fbf9">
-        <div class="panelhead"><div><h3 style="margin:0">Planeamento de Betão</h3><div class="sub">Pedidos organizados por ano, mês e dia. Cada linha corresponde a um pedido completo.</div></div></div>
-        <div class="formgrid">
-          <div><label for="planningDate">Data do pedido</label><input id="planningDate" type="date"></div>
+        <div class="panelhead"><div><h3 style="margin:0">Inserir pedido de betão</h3><div class="sub">Preenche diretamente uma linha da tabela, seguindo as colunas do Excel de planeamento.</div></div></div>
+        <div class="formgrid" style="margin-bottom:10px">
+          <div><label for="planningDate">Dia do planeamento</label><input id="planningDate" type="date"></div>
           <div><label for="planningMonthFilter">Consultar mês</label><input id="planningMonthFilter" type="month"></div>
           <div><label for="planningClientImport">Importar clientes e obras (Excel)</label><input id="planningClientImport" type="file" accept=".xlsx,.xls"></div>
-          <div><label for="planningClient">Cliente</label><select id="planningClient"><option value="">Selecionar cliente…</option></select></div>
-          <div><label for="planningWork">Local da obra</label><select id="planningWork"><option value="">Selecionar obra…</option></select></div>
+        </div>
+        <div style="overflow-x:auto;border:1px solid var(--line);border-radius:9px;background:white">
+          <table class="planning-entry-table" style="width:100%;min-width:1120px;border-collapse:collapse;font-size:12px">
+            <thead><tr>
+              <th>Motorista / Camiões</th><th>Hora obra</th><th>Cliente</th><th>Local</th><th>Tipo betão</th><th>Quantidade</th><th>Carregado</th><th>Obs:</th><th>Ação</th>
+            </tr></thead>
+            <tbody><tr>
+              <td><input id="planningTruck" placeholder="Motorista / camiões"></td>
+              <td><input id="planningTime" type="time"></td>
+              <td><select id="planningClient"><option value="">Selecionar cliente…</option></select></td>
+              <td><select id="planningWork"><option value="">Selecionar obra…</option></select></td>
+              <td><select id="planningConcrete"><option value="">Selecionar betão…</option></select></td>
+              <td><input id="planningQty" type="number" min="0" step="0.1" placeholder="m³"></td>
+              <td><input id="planningLoaded" type="number" min="0" step="0.1" value="0" placeholder="m³"></td>
+              <td><input id="planningNotes" placeholder="Observações"></td>
+              <td style="min-width:145px"><button type="button" id="planningSave">Adicionar pedido</button><button type="button" class="secondary hidden" id="planningCancelEdit" style="margin-top:5px">Cancelar edição</button></td>
+            </tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panelhead"><div><h3 style="margin:0">Biblioteca de clientes e obras</h3><div class="sub">Cada cliente pode ter várias obras. A seleção da obra depende do cliente escolhido.</div></div></div>
+        <div class="formgrid">
           <div><label for="planningNewClient">Novo cliente</label><input id="planningNewClient" placeholder="Nome do cliente"></div>
           <div><label for="planningNewNif">NIF</label><input id="planningNewNif" placeholder="NIF" inputmode="numeric"></div>
           <div><label for="planningNewWork">Nova obra</label><input id="planningNewWork" placeholder="Designação da obra"></div>
           <div><label for="planningNewWorkLocation">Localização da obra (opcional)</label><input id="planningNewWorkLocation" placeholder="Localização"></div>
           <div class="full"><button type="button" class="secondary" id="planningAddClientWork">Adicionar cliente/obra à biblioteca</button></div>
-          <div><label for="planningTruck">Camiões</label><input id="planningTruck" placeholder="Identificação dos camiões"></div>
-          <div><label for="planningTime">Hora</label><input id="planningTime" type="time"></div>
-          <div><label for="planningConcrete">Tipo de betão</label><select id="planningConcrete"><option value="">Selecionar composição…</option></select></div>
-          <div><label for="planningQty">Quantidade pedida (m³)</label><input id="planningQty" type="number" min="0" step="0.1"></div>
-          <div><label for="planningLoaded">Quantidade carregada (m³)</label><input id="planningLoaded" type="number" min="0" step="0.1" value="0"></div>
-          <div class="full"><label for="planningNotes">Observações</label><textarea id="planningNotes" rows="2" placeholder="Observações do pedido"></textarea></div>
-          <div class="full"><button type="button" id="planningSave" style="width:100%">Adicionar pedido ao planeamento</button><button type="button" class="secondary hidden" id="planningCancelEdit" style="width:100%;margin-top:6px">Cancelar edição</button></div>
         </div>
+        <div id="planningClientLibrary"></div>
       </div>
       <div class="panel"><div class="panelhead"><div><h3 style="margin:0">Pedidos por mês e dia</h3><div class="sub" id="planningSummary">Sem pedidos registados.</div></div></div><div id="planningList"></div></div>
       <div class="panel"><div class="panelhead"><div><h3 style="margin:0">Biblioteca de clientes e obras</h3><div class="sub">Cada cliente pode ter várias obras. A seleção da obra depende do cliente escolhido.</div></div></div><div id="planningClientLibrary"></div></div>
