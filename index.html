@@ -1507,7 +1507,7 @@ function loadConcreteData(){
 }
 function saveConcreteData(){
   try{localStorage.setItem(CONCRETE_KEY,JSON.stringify(concreteCompositions));localStorage.setItem(CONCRETE_COST_KEY,JSON.stringify(concreteCosts));}catch(e){alert('Não foi possível guardar os dados locais. Exporta uma cópia de segurança e verifica o espaço disponível.');}
-  renderConcrete();renderProposalRows();queueCloudSave();
+  renderConcrete();renderProposalRows();if(typeof studyRenderManualSourceOptions==='function')studyRenderManualSourceOptions();queueCloudSave();
 }
 function euro(v){return (Number(v)||0).toLocaleString('pt-PT',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2});}
 function euroUnit(v,materialKey=''){
@@ -2363,7 +2363,7 @@ $('studySelectedList').addEventListener('click',e=>{
  }
  const b=e.target.closest('[data-study-remove]');if(!b)return;const code=b.getAttribute('data-study-remove');studySelectedCodes=studySelectedCodes.filter(x=>x!==code);if(studyManualCompositions.some(x=>studyCompositionKey(x)===code)){studyManualCompositions=studyManualCompositions.filter(x=>studyCompositionKey(x)!==code);studyPersistManual();}studySaveSelection();studyRenderPicker();
 });
-$('studyToggleManual').addEventListener('click',()=>{$('studyManualEditor').classList.toggle('hidden');if(!$('studyManualBaseFields').children.length)studyRenderManualBaseFields();});
+$('studyToggleManual').addEventListener('click',()=>{studyRenderManualSourceOptions();$('studyManualEditor').classList.toggle('hidden');if(!$('studyManualBaseFields').children.length)studyRenderManualBaseFields();});
 $('studyAddMaterialRow').addEventListener('click',()=>studyAddManualMaterialRow());
 $('studyManualMaterialRows').addEventListener('click',e=>{if(e.target.closest('[data-study-delete-row]'))e.target.closest('.study-manual-row').remove();});
 $('studyCancelManual').addEventListener('click',()=>{studyEditingManualCode=null;$('studyManualEditor').classList.add('hidden');$('studyManualName').value='';$('studyManualSourceSelect').value='';$('studyManualObservation').value='';$('studyManualMaterialRows').innerHTML='';studyRenderManualBaseFields();});
@@ -2604,6 +2604,8 @@ if($('closeProposalPreview'))$('closeProposalPreview').onclick=()=>{const panel=
 $('refreshProposalArchive').onclick=renderProposalArchive;
 $('proposalDate').value=localToday();
 loadConcreteData();renderConcrete();renderConcreteCosts();renderProposalRows();renderProposalArchive();
+// A lista de composições só fica disponível depois de loadConcreteData(). Atualizar aqui evita o seletor manual vazio no arranque.
+if(typeof studyRenderManualSourceOptions==='function')studyRenderManualSourceOptions();
 
 
 // Impede o deslocamento diagonal na lista de composições: bloqueia cada gesto num único eixo.
