@@ -659,6 +659,22 @@ async function connectCloudSession(user){
   const localPlanningClientsBeforeSync=mergeById(typeof planningClients!=='undefined'?planningClients:[],readLocalArray('restradasPlaneamentoBetaoClientesV1'));
   // A agenda também tem de ser preservada antes de carregar a cópia remota.
   const localCalendarBeforeSync=mergeById(calendarEvents,readLocalArray(CALENDAR_KEY));
+  // Os estudos e as composições manuais também têm de ser preservados antes de receber a nuvem.
+  const localStudyArchiveBeforeSync=readLocalArray('restradasConcreteStudyArchiveV1');
+  const localStudyManualBeforeSync=readLocalArray('restradasStudyManualCompositionsV1');
+  const mergeStudiesById=(remote,local)=>{
+    const map=new Map();
+    [...(Array.isArray(remote)?remote:[]),...(Array.isArray(local)?local:[])].forEach(item=>{
+      const id=String(item.id||'');if(!id)return;const previous=map.get(id);
+      if(!previous||Date.parse(item.updatedAt||0)>=Date.parse(previous.updatedAt||0))map.set(id,item);
+    });
+    return [...map.values()];
+  };
+  const mergeManualStudies=(remote,local)=>{
+    const map=new Map();
+    [...(Array.isArray(remote)?remote:[]),...(Array.isArray(local)?local:[])].forEach(item=>{const key=String(item.id||item.code||item.name||'');if(key)map.set(key,item);});
+    return [...map.values()];
+  };
   cloudUser=user;cloudReady=false;
   document.getElementById("cloudLoginForm").classList.add("hidden");
   document.getElementById("cloudLogout").classList.remove("hidden");
@@ -689,6 +705,12 @@ async function connectCloudSession(user){
     const mergedCalibrations=mergeById(cloudCalibrations,localCalibrationsBeforeSync);
     const mergedCalendar=mergeById(cloudCalendar,localCalendarBeforeSync);
     applyBackup({...cloudData,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations,calendarEvents:mergedCalendar});
+    const cloudStudyArchive=Array.isArray(cloudData.concreteData?.studyArchive)?cloudData.concreteData.studyArchive:[];
+    const cloudStudyManual=Array.isArray(cloudData.concreteData?.studyManualCompositions)?cloudData.concreteData.studyManualCompositions:[];
+    studyArchive=mergeStudiesById(cloudStudyArchive,localStudyArchiveBeforeSync);
+    studyManualCompositions=mergeManualStudies(cloudStudyManual,localStudyManualBeforeSync);
+    try{localStorage.setItem('restradasConcreteStudyArchiveV1',JSON.stringify(studyArchive));localStorage.setItem('restradasStudyManualCompositionsV1',JSON.stringify(studyManualCompositions));}catch(e){console.error('Não foi possível guardar os estudos recuperados:',e)}
+    if(typeof studyRenderArchive==='function')studyRenderArchive();if(typeof studyRenderPicker==='function')studyRenderPicker();
     if(typeof planningRecords!=='undefined')planningRecords=mergeById(Array.isArray(cloudData.concreteData?.planningRecords)?cloudData.concreteData.planningRecords:[],localPlanningRecordsBeforeSync);
     if(typeof planningClients!=='undefined')planningClients=mergeById(Array.isArray(cloudData.concreteData?.planningClients)?cloudData.concreteData.planningClients:[],localPlanningClientsBeforeSync);
     try{localStorage.setItem('restradasPlaneamentoBetaoPedidosV1',JSON.stringify(planningRecords||[]));localStorage.setItem('restradasPlaneamentoBetaoClientesV1',JSON.stringify(planningClients||[]));}catch(e){}
@@ -698,7 +720,7 @@ async function connectCloudSession(user){
     const mergedExtraMaterials=Array.isArray(getConcreteBackup()?.extraMaterials)?getConcreteBackup().extraMaterials:[];
     const cloudPlanningRecords=Array.isArray(cloudData.concreteData?.planningRecords)?cloudData.concreteData.planningRecords:[];
     const cloudPlanningClients=Array.isArray(cloudData.concreteData?.planningClients)?cloudData.concreteData.planningClients:[];
-    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedCalendar.length>cloudCalendar.length || mergedExtraMaterials.length>cloudExtraMaterials.length || (planningRecords||[]).length>cloudPlanningRecords.length || (planningClients||[]).length>cloudPlanningClients.length){
+    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedCalendar.length>cloudCalendar.length || mergedExtraMaterials.length>cloudExtraMaterials.length || (planningRecords||[]).length>cloudPlanningRecords.length || (planningClients||[]).length>cloudPlanningClients.length || JSON.stringify(studyArchive)!==JSON.stringify(cloudStudyArchive) || JSON.stringify(studyManualCompositions)!==JSON.stringify(cloudStudyManual)){
       queueCloudSave();
       const recovered=[];
       if(mergedExtraMaterials.length>cloudExtraMaterials.length)recovered.push('materiais da biblioteca');
@@ -706,6 +728,8 @@ async function connectCloudSession(user){
       if(mergedMaintenance.length>cloudMaintenance.length)recovered.push("manutenções");
       if(mergedCalibrations.length>cloudCalibrations.length)recovered.push("calibrações/ensaios");
       if(mergedCalendar.length>cloudCalendar.length)recovered.push("reuniões e acontecimentos da agenda");
+      if(JSON.stringify(studyArchive)!==JSON.stringify(cloudStudyArchive))recovered.push('estudos de betão');
+      if(JSON.stringify(studyManualCompositions)!==JSON.stringify(cloudStudyManual))recovered.push('composições manuais dos estudos');
       cloudStatus(recovered.length?"A recuperar "+recovered.join(", ")+" locais e a sincronizar com a nuvem…":"A sincronizar documentos PDF entre dispositivos…");
     }else{
       cloudStatus("Ligado e sincronizado. Podes usar o PC e o iPhone.");
@@ -1456,10 +1480,12 @@ const concreteMaterialMeta=[
  ['serenis','Chryso SERENIS','kg/m³','€/kg'],['plast700','Chryso Plast 700','kg/m³','€/kg'],
  ['optima88','Chryso Optima 88','kg/m³','€/kg'],['tard33','Chryso TARD33','kg/m³','€/kg']
 ];
-function getConcreteBackup(){return {compositions:concreteCompositions,costs:concreteCosts,priceHistory:concretePriceHistory,extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[])};}
+function getConcreteBackup(){return {compositions:concreteCompositions,costs:concreteCosts,priceHistory:concretePriceHistory,extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[]),studyArchive:(typeof studyArchive!=='undefined'?studyArchive:[]),studyManualCompositions:(typeof studyManualCompositions!=='undefined'?studyManualCompositions:[])};}
 function applyConcreteBackup(data){
   if(Array.isArray(data.planningRecords)&&typeof planningRecords!=='undefined'){planningRecords=data.planningRecords;try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));}catch(e){}}
   if(Array.isArray(data.planningClients)&&typeof planningClients!=='undefined'){planningClients=data.planningClients;try{localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){}}
+  if(Array.isArray(data.studyArchive)&&typeof studyArchive!=='undefined'){studyArchive=data.studyArchive;try{localStorage.setItem(STUDY_ARCHIVE_KEY,JSON.stringify(studyArchive));}catch(e){console.error('Não foi possível guardar os estudos sincronizados localmente:',e)}if(typeof studyRenderArchive==='function')studyRenderArchive();}
+  if(Array.isArray(data.studyManualCompositions)&&typeof studyManualCompositions!=='undefined'){studyManualCompositions=data.studyManualCompositions;try{localStorage.setItem(STUDY_MANUAL_COMPOSITIONS_KEY,JSON.stringify(studyManualCompositions));}catch(e){console.error('Não foi possível guardar as composições manuais sincronizadas:',e)}if(typeof studyRenderPicker==='function')studyRenderPicker();}
   if(Array.isArray(data.compositions))concreteCompositions=data.compositions;
   if(data.costs&&typeof data.costs==='object')concreteCosts={...CONCRETE_DEFAULT_COSTS,...data.costs};if(data.priceHistory&&typeof data.priceHistory==='object'){concretePriceHistory=data.priceHistory;saveConcretePriceHistory();}
   // A biblioteca extra existe também no armazenamento local. Nunca substituir a cópia
@@ -2277,7 +2303,7 @@ function studyGetSelectedCompositions(){
  const byCode=new Map([...concreteCompositions,...studyManualCompositions].map(c=>[studyCompositionKey(c),c]));
  return studySelectedCodes.map(code=>byCode.get(String(code))).filter(Boolean);
 }
-function studyPersistManual(){try{localStorage.setItem(STUDY_MANUAL_COMPOSITIONS_KEY,JSON.stringify(studyManualCompositions))}catch(e){alert('Não foi possível guardar as composições manuais neste dispositivo.')}}
+function studyPersistManual(){try{localStorage.setItem(STUDY_MANUAL_COMPOSITIONS_KEY,JSON.stringify(studyManualCompositions));if(typeof queueCloudSave==='function')queueCloudSave();}catch(e){alert('Não foi possível guardar as composições manuais neste dispositivo.')}}
 function studySaveSelection(){
  try{localStorage.setItem(STUDY_SELECTED_CODES_KEY,JSON.stringify(studySelectedCodes))}catch(e){}
  studyRenderSelection();
@@ -2384,7 +2410,7 @@ const STUDY_ARCHIVE_KEY='restradasConcreteStudyArchiveV1';
 let studyArchive=[];let studyCurrentRecordId=null;
 try{const a=JSON.parse(localStorage.getItem(STUDY_ARCHIVE_KEY)||'[]');if(Array.isArray(a))studyArchive=a;}catch(e){}
 function studySnapshot(){return {id:studyCurrentRecordId||('EST-'+Date.now().toString(36).toUpperCase()),client:$('studyClientName').value.trim(),work:$('studyWorkName').value.trim(),codes:[...studySelectedCodes],compositions:studyGetSelectedCompositions().map(c=>JSON.parse(JSON.stringify(c))),updatedAt:new Date().toISOString()};}
-function studyStoreArchive(){try{localStorage.setItem(STUDY_ARCHIVE_KEY,JSON.stringify(studyArchive));return true;}catch(e){alert('Não foi possível guardar o estudo. O armazenamento local pode estar cheio.');return false;}}
+function studyStoreArchive(){try{localStorage.setItem(STUDY_ARCHIVE_KEY,JSON.stringify(studyArchive));if(typeof queueCloudSave==='function')queueCloudSave();return true;}catch(e){alert('Não foi possível guardar o estudo. O armazenamento local pode estar cheio.');return false;}}
 function studyRenderArchive(){
  const box=$('studyArchiveList');if(!box)return;
  if(!studyArchive.length){box.innerHTML='<span class="sub">Ainda não existem estudos guardados.</span>';return;}
