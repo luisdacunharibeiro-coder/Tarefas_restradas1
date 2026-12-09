@@ -449,7 +449,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       <div class="formgrid">
         <div class="full"><label for="simBaseComposition">Carregar composição existente (opcional)</label><select id="simBaseComposition"><option value="">Criar composição de raiz…</option></select><div class="sub">Escolhe uma composição da lista geral para copiar as dosagens para esta simulação. A composição original não será alterada.</div></div>
         <div class="full"><label for="simName">Designação da nova composição *</label><input id="simName" placeholder="Ex.: C30/37 S3 D22" required></div>
-        <div><label for="simCode">Código (opcional)</label><input id="simCode" placeholder="SIM-001"></div>
+        <div><label for="simCode">Referência (opcional)</label><input id="simCode" placeholder="Automática se ficar vazio"><div class="sub">Se não preencheres, a aplicação atribui automaticamente a próxima referência BET.</div></div>
         <div><label for="simMargin">Margem (%)</label><input id="simMargin" type="number" value="23" min="0" step="0.1"></div>
         <div><label for="simTransport">Transporte (€/m³)</label><input id="simTransport" type="number" value="14" min="0" step="0.01"></div>
       </div>
@@ -461,7 +461,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       <div class="formgrid" style="margin-top:8px"><button class="secondary" type="button" id="simPdf">Gerar PDF das quantidades</button><button class="secondary" type="button" id="simWhatsapp">PDF + WhatsApp</button><button class="secondary" type="button" id="simEmail">PDF + Email</button></div>
       <button class="secondary" type="button" id="simArchiveSave" style="width:100%;margin-top:8px" disabled>Guardar na pasta de simuladores</button>
       <div class="panel" style="margin-top:12px;padding:12px"><div class="panelhead"><div><h3 style="margin:0">Pasta de simuladores rápidos</h3><div class="sub">Arquivo das simulações guardadas, disponível para consultar e voltar a abrir.</div></div></div><div id="simArchiveList" class="tasklist"></div></div>
-      <button class="secondary" type="button" id="simSave" style="width:100%;margin-top:8px" disabled>Guardar no módulo</button>
+      <button class="secondary" type="button" id="simSave" style="width:100%;margin-top:8px" disabled>Adicionar composição à lista geral</button>
     </div>
 
     <div id="concretePlanningTab" class="hidden">
@@ -1805,24 +1805,34 @@ function calcSimulator(){
 }
 $('simArchiveSave').addEventListener('click',saveCurrentSimulatorToArchive);renderSimulatorArchive();
 $('simPdf').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'download',true)});$('simWhatsapp').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'whatsapp',true)});$('simEmail').addEventListener('click',()=>{if(!concreteSimulatorDraft)calcSimulator();if(concreteSimulatorDraft)exportCompositionSheet(concreteSimulatorDraft,'email',true)});
+function nextGeneralConcreteReference(){
+ // A biblioteca geral utiliza referências BET numéricas; encontrar o maior sufixo existente
+ // evita colisões e mantém a ordenação natural da lista.
+ const numbers=concreteCompositions.map(x=>{const m=String(x.code||'').match(/^BET\.?[- ]?(\d+)$/i);return m?Number(m[1]):0;}).filter(Number.isFinite);
+ const next=Math.max(0,...numbers)+1;
+ return 'BET.'+String(next).padStart(4,'0');
+}
 function saveSimulator(){
- // Ler sempre os campos atuais. Assim, alterações feitas depois de carregar uma composição-modelo
- // também são incluídas, mesmo que o utilizador não volte a carregar em Calcular.
+ // Lê sempre os campos atuais, mesmo que tenham sido alterados depois do cálculo.
  const c=readSimulator();
- if(!String(c.name||'').trim()){alert('Indica a designação da nova composição.');$('simName').focus();return}
- if(!String(c.code||'').trim()){alert('Indica uma referência para a nova composição.');$('simCode').focus();return}
- const originalCode=String(c.code).trim();
- if(concreteCompositions.some(x=>String(x.code).trim().toLowerCase()===originalCode.toLowerCase())){
-  c.code=originalCode+'-'+Date.now().toString().slice(-5);
+ c.name=String(c.name||'').trim();
+ if(!c.name){alert('Indica a designação da nova composição.');$('simName').focus();return;}
+ const typedCode=String($('simCode').value||'').trim();
+ c.code=typedCode||nextGeneralConcreteReference();
+ if(concreteCompositions.some(x=>String(x.code||'').trim().toLocaleLowerCase('pt-PT')===c.code.toLocaleLowerCase('pt-PT'))){
+  if(typedCode){alert('Essa referência já existe na lista geral. Indica outra referência ou deixa o campo vazio para atribuição automática.');$('simCode').focus();return;}
+  c.code=nextGeneralConcreteReference();
  }
- c.name=String(c.name).trim();c.density=Number(c.density)||0;c.waterBinder=0;
+ if(concreteCompositions.some(x=>String(x.name||'').trim().toLocaleLowerCase('pt-PT')===c.name.toLocaleLowerCase('pt-PT'))&&!confirm('Já existe uma composição com esta designação. Queres adicionar mesmo assim como uma nova composição?'))return;
+ c.density=Number(c.density)||0;c.waterBinder=0;
  c.margin=Math.max(0,Number(c.margin)||0);c.transport=Math.max(0,Number(c.transport)||0);
  concreteMaterialMeta.forEach(([k])=>c[k]=Math.max(0,Number(c[k])||0));
  c.customMaterials=Array.isArray(c.customMaterials)?c.customMaterials:[];
+ c.createdFrom='simulador-rapido';c.createdAt=new Date().toISOString();
  concreteCompositions.push(c);
  saveConcreteData();
  concreteSimulatorDraft=null;$('simSave').disabled=true;
- alert('Nova composição guardada com sucesso na lista de composições.');
+ alert('Composição adicionada à lista geral com a referência '+c.code+'.');
  setConcreteTab('compositions');renderConcrete();
 }
 function makeMiniAction(label,fn){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.style.cssText='margin:3px;padding:6px 8px;font-size:11px';b.onclick=fn;return b}
