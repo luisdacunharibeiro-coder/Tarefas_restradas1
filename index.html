@@ -2203,7 +2203,7 @@ function importConcreteExcel(file){
    if(idx.cementII<0 && idx.cementI<0){
     throw new Error('Não consegui identificar os cabeçalhos dos cimentos na folha '+sheetName+'. Para evitar atribuir uma dosagem ao cimento errado, confirma que os cabeçalhos CEM II/A-L 42,5R e CEM I 52,5R estão visíveis na linha dos cabeçalhos.');
    }
-   const oldByCode=new Map(concreteCompositions.map(c=>[String(c.code||'').trim(),c]));
+   // Substituição integral: a importação não herda qualquer dado da biblioteca antiga.
    const incomingByCode=new Map(),duplicateCodes=[];
    for(let i=headerRow+1;i<matrix.length;i++){
     const row=matrix[i]||[],code=idx.code>=0?row[idx.code]:null,name=idx.name>=0?row[idx.name]:null;
@@ -2212,44 +2212,29 @@ function importConcreteExcel(file){
     if(incomingByCode.has(codeText)){duplicateCodes.push(codeText);continue}
     const c={code:codeText,name:String(name||'').trim(),margin:23,transport:14,extra1Name:'',extra1Price:0,extra1Qty:0,extra2Name:'',extra2Price:0,extra2Qty:0};
     Object.keys(idx).filter(k=>!['code','name'].includes(k)).forEach(k=>{const j=idx[k];c[k]=j>=0?(Number(row[j])||0):0});
-    const old=oldByCode.get(codeText);
-    if(old){
-      c.margin=old.margin??23;c.transport=old.transport??14;
-      ['extra1Name','extra1Price','extra1Qty','extra2Name','extra2Price','extra2Qty','otherAdjuvantName','otherAdjuvantQty','otherAdjuvantPrice','customMaterials','observation'].forEach(k=>c[k]=old[k]??c[k]);
-    }
     incomingByCode.set(codeText,c);
    }
    if(!incomingByCode.size)throw new Error('Não encontrei composições com uma referência válida.');
-   const technicalKeys=['name','sandFine','sandMedium','gravel410','gravel814','gravel1122','cementII','cementI','filler','water','serenis','plast700','optima88','tard33','density','waterBinder'];
-   const added=[],updated=[],unchanged=[];
-   incomingByCode.forEach((c,code)=>{
-    const old=oldByCode.get(code);
-    if(!old){added.push(c);return}
-    const changed=technicalKeys.some(k=>String(old[k]??'')!==String(c[k]??''));
-    if(changed)updated.push(c);else unchanged.push(c);
-  });
-   const newCodes=new Set(incomingByCode.keys());
-   const keptOld=concreteCompositions.filter(c=>!newCodes.has(String(c.code||'').trim()));
+   const previousCount=concreteCompositions.length;
+   const removedCount=previousCount;
    const preview=[
-    'Pré-visualização da importação ('+sheetName+')',
+    'PRÉ-VISUALIZAÇÃO — SUBSTITUIÇÃO INTEGRAL ('+sheetName+')',
     '',
-    'Novas composições: '+added.length,
-    'Composições existentes com alterações: '+updated.length,
-    'Composições sem alterações: '+unchanged.length,
-    'Composições antigas que serão mantidas por não constarem no Excel: '+keptOld.length,
+    'Composições a importar: '+incomingByCode.size,
+    'Registos atualmente existentes que serão apagados: '+previousCount,
     'Referências duplicadas no Excel ignoradas: '+duplicateCodes.length,
     '',
-    'Nas composições existentes serão preservados margem, transporte e materiais extra.',
-    'As composições que não constam no Excel não serão apagadas.',
+    'A lista atual será apagada integralmente e substituída apenas pelas linhas válidas deste Excel.',
+    'Não serão preservadas margens, transportes, materiais extra, observações ou outras configurações da lista anterior.',
+    'As composições importadas recebem as condições comerciais predefinidas (margem 23% e transporte 14 €/m³).',
     '',
-    'Queres confirmar a importação?'
-  ].join('\\n');
+    'Esta operação não pode ser desfeita automaticamente. Queres continuar?'
+   ].join('\\n');
    if(!confirm(preview))return;
-   // Merge by unique reference: incoming values update the technical mix, commercial fields remain.
-   const merged=[...keptOld,...Array.from(incomingByCode.values())];
-   concreteCompositions=merged;
+   // A biblioteca geral passa a conter exclusivamente a nova tabela importada.
+   concreteCompositions=Array.from(incomingByCode.values());
    saveConcreteData();
-   alert('Importação concluída.\\n\\nNovas: '+added.length+'\\nAtualizadas: '+updated.length+'\\nSem alterações: '+unchanged.length+'\\nMantidas fora do Excel: '+keptOld.length+(duplicateCodes.length?'\\nReferências duplicadas ignoradas: '+duplicateCodes.length:'')+'.');
+   alert('Substituição integral concluída.\\n\\nComposições importadas: '+concreteCompositions.length+'\\nRegistos anteriores apagados: '+removedCount+(duplicateCodes.length?'\\nReferências duplicadas ignoradas: '+duplicateCodes.length:'')+'.\\n\\nA biblioteca geral contém agora apenas as composições deste Excel.');
   }catch(err){alert('Não foi possível importar as composições: '+err.message)}
  };reader.readAsArrayBuffer(file);
 }
