@@ -600,13 +600,26 @@ function startCloudRealtime(userId){
     });
 }
 
-function currentBackup(){return {tasks,maintenanceRecords,calibrationRecords,breakdownRecords,calendarEvents,concreteData:typeof getConcreteBackup==='function'?getConcreteBackup():null};}
+const CALENDAR_COMPLETION_KEY='restradasCalendarCompletionOverridesV1';
+let calendarCompletionOverrides={};
+try{const saved=JSON.parse(localStorage.getItem(CALENDAR_COMPLETION_KEY)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))calendarCompletionOverrides=saved;}catch(e){}
+function calendarStamp(value){if(value===null||value===undefined||value==='')return 0;if(typeof value==='number')return value;const n=Number(value);if(Number.isFinite(n))return n;const parsed=Date.parse(value);return Number.isFinite(parsed)?parsed:0;}
+function mergeCalendarCompletionState(events,extraOverrides={}){
+  const combined={...(calendarCompletionOverrides||{}),...(extraOverrides||{})};
+  const out=(Array.isArray(events)?events:[]).map(ev=>{const override=combined[String(ev.id)];if(!override)return ev;return calendarStamp(override.updatedAt)>=calendarStamp(ev.updatedAt||ev.completedAt||ev.created)?{...ev,done:!!override.done,updatedAt:override.updatedAt,completedAt:override.done?(override.completedAt||override.updatedAt):null}:ev;});
+  calendarCompletionOverrides=combined;
+  try{localStorage.setItem(CALENDAR_COMPLETION_KEY,JSON.stringify(calendarCompletionOverrides));}catch(e){}
+  return out;
+}
+function currentBackup(){return {tasks,maintenanceRecords,calibrationRecords,breakdownRecords,calendarEvents,calendarCompletionOverrides,concreteData:typeof getConcreteBackup==='function'?getConcreteBackup():null};}
 function applyBackup(data){
   tasks=Array.isArray(data.tasks)?data.tasks:[];
   maintenanceRecords=Array.isArray(data.maintenanceRecords)?data.maintenanceRecords:[];
   calibrationRecords=Array.isArray(data.calibrationRecords)?data.calibrationRecords:[];
   breakdownRecords=Array.isArray(data.breakdownRecords)?data.breakdownRecords:[];
-  calendarEvents=Array.isArray(data.calendarEvents)?data.calendarEvents:[];
+  const incomingOverrides=data.calendarCompletionOverrides&&typeof data.calendarCompletionOverrides==='object'?data.calendarCompletionOverrides:{};
+  calendarCompletionOverrides={...(calendarCompletionOverrides||{}),...incomingOverrides};
+  calendarEvents=mergeCalendarCompletionState(Array.isArray(data.calendarEvents)?data.calendarEvents:[],incomingOverrides);
   localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
   if(data.concreteData&&typeof applyConcreteBackup==='function')applyConcreteBackup(data.concreteData);
   localStorage.setItem(KEY,JSON.stringify(tasks));
@@ -702,7 +715,7 @@ async function connectCloudSession(user){
       const map=new Map();
       [...(Array.isArray(remote)?remote:[]),...(Array.isArray(local)?local:[])].forEach(item=>{
         const id=String(item.id||'');if(!id)return;const previous=map.get(id);
-        const stamp=x=>Number(x.updatedAt||x.completedAt||x.created||0);
+        const stamp=x=>calendarStamp(x.updatedAt||x.completedAt||x.created||0);
         if(!previous||stamp(item)>=stamp(previous))map.set(id,item);
       });
       return [...map.values()];
@@ -896,7 +909,10 @@ function renderTodayPanel(){
 function calendarDateLabel(value){if(!value)return '';const d=new Date(value+'T12:00:00');return d.toLocaleDateString('pt-PT',{weekday:'short',day:'2-digit',month:'long',year:'numeric'});}
 function dayDiff(date){const today=new Date(localToday()+'T00:00:00'),target=new Date(date+'T00:00:00');return Math.round((target-today)/86400000);}
 function saveCalendarEvents(){
-  // Guardar primeiro no dispositivo e forçar a sincronização quando há sessão ativa.
+  // Guardar o estado de conclusão separadamente: impede que uma cópia antiga da nuvem reabra o evento ao iniciar a aplicação.
+  const now=Date.now();
+  calendarEvents=calendarEvents.map(ev=>{const stamp=calendarStamp(ev.updatedAt||ev.completedAt||ev.created);const current=calendarCompletionOverrides[String(ev.id)];if(!current||stamp>=calendarStamp(current.updatedAt))calendarCompletionOverrides[String(ev.id)]={done:!!ev.done,updatedAt:stamp||now,completedAt:ev.done?(ev.completedAt||stamp||now):null};return ev;});
+  localStorage.setItem(CALENDAR_COMPLETION_KEY,JSON.stringify(calendarCompletionOverrides));
   localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
   renderCalendar();renderCalendarReminders();
   if(cloudUser&&cloudReady){
@@ -937,7 +953,7 @@ $('calendarPrev').onclick=()=>{calendarViewDate=new Date(calendarViewDate.getFul
 $('calendarNext').onclick=()=>{calendarViewDate=new Date(calendarViewDate.getFullYear(),calendarViewDate.getMonth()+1,1);renderCalendar()};
 $('calendarCancelEdit').onclick=resetCalendarForm;
 $('calendarForm').addEventListener('submit',e=>{e.preventDefault();const id=$('calendarEventId').value;const item={id:id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),title:$('calendarEventTitle').value.trim(),type:$('calendarEventType').value,area:$('calendarEventArea').value,date:$('calendarEventDate').value,time:$('calendarEventTime').value,reminderDays:Number($('calendarEventReminder').value)||0,location:$('calendarEventLocation').value.trim(),owner:$('calendarEventOwner').value.trim(),notes:$('calendarEventNotes').value.trim(),done:id?(calendarEvents.find(x=>x.id===id)?.done||false):false,created:id?(calendarEvents.find(x=>x.id===id)?.created||Date.now()):Date.now(),updatedAt:Date.now()};if(!item.title||!item.date)return;if(id){const idx=calendarEvents.findIndex(x=>x.id===id);if(idx>=0)calendarEvents[idx]=item}else calendarEvents.push(item);calendarViewDate=new Date(item.date+'T12:00:00');saveCalendarEvents();resetCalendarForm();});
-function loadCalendarEvents(){try{calendarEvents=JSON.parse(localStorage.getItem(CALENDAR_KEY)||'[]');if(!Array.isArray(calendarEvents))calendarEvents=[]}catch(e){calendarEvents=[]}renderCalendar();renderCalendarReminders();}
+function loadCalendarEvents(){try{calendarEvents=JSON.parse(localStorage.getItem(CALENDAR_KEY)||'[]');if(!Array.isArray(calendarEvents))calendarEvents=[]}catch(e){calendarEvents=[]}calendarEvents=mergeCalendarCompletionState(calendarEvents);renderCalendar();renderCalendarReminders();}
 
 function syncTaskKindFields(){const order=$('taskKind').value==='Encomenda a fornecedor';$('taskSupplierWrap').classList.toggle('hidden',!order);$('taskOrderDateWrap').classList.toggle('hidden',!order);$('taskSupplier').required=order;if(!order){$('taskSupplier').value='';$('taskOrderDate').value=''}}
 $('taskKind').addEventListener('change',syncTaskKindFields);
