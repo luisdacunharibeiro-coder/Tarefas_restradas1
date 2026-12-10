@@ -653,6 +653,7 @@ async function connectCloudSession(user){
     });
     return merged;
   };
+  const localTasksBeforeSync=readLocalArray('tarefasTrabalhoRestradasV1');
   const localMaintenanceBeforeSync=mergeById(maintenanceRecords,readLocalArray(MAINT_KEY));
   const localCalibrationsBeforeSync=mergeById(calibrationRecords,readLocalArray(CAL_KEY));
   const localBreakdownsBeforeSync=mergeById(breakdownRecords,readLocalArray(BREAKDOWN_KEY));
@@ -696,6 +697,17 @@ async function connectCloudSession(user){
   }
   const mergedPdfs=[...merged.values()];
   if(cloudData){
+    const cloudTasks=Array.isArray(cloudData.tasks)?cloudData.tasks:[];
+    const mergeTasksById=(remote,local)=>{
+      const map=new Map();
+      [...(Array.isArray(remote)?remote:[]),...(Array.isArray(local)?local:[])].forEach(item=>{
+        const id=String(item.id||'');if(!id)return;const previous=map.get(id);
+        const stamp=x=>Number(x.updatedAt||x.completedAt||x.created||0);
+        if(!previous||stamp(item)>=stamp(previous))map.set(id,item);
+      });
+      return [...map.values()];
+    };
+    const mergedTasks=mergeTasksById(cloudTasks,localTasksBeforeSync);
     const cloudBreakdowns=Array.isArray(cloudData.breakdownRecords)?cloudData.breakdownRecords:[];
     const cloudMaintenance=Array.isArray(cloudData.maintenanceRecords)?cloudData.maintenanceRecords:[];
     const cloudCalibrations=Array.isArray(cloudData.calibrationRecords)?cloudData.calibrationRecords:[];
@@ -706,7 +718,7 @@ async function connectCloudSession(user){
     const mergedMaintenance=mergeById(cloudMaintenance,localMaintenanceBeforeSync);
     const mergedCalibrations=mergeById(cloudCalibrations,localCalibrationsBeforeSync);
     const mergedCalendar=mergeById(cloudCalendar,localCalendarBeforeSync);
-    applyBackup({...cloudData,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations,calendarEvents:mergedCalendar});
+    applyBackup({...cloudData,tasks:mergedTasks,breakdownRecords:mergedBreakdowns,maintenanceRecords:mergedMaintenance,calibrationRecords:mergedCalibrations,calendarEvents:mergedCalendar});
     const cloudStudyArchive=Array.isArray(cloudData.concreteData?.studyArchive)?cloudData.concreteData.studyArchive:[];
     const cloudStudyManual=Array.isArray(cloudData.concreteData?.studyManualCompositions)?cloudData.concreteData.studyManualCompositions:[];
     studyArchive=mergeStudiesById(cloudStudyArchive,localStudyArchiveBeforeSync);
@@ -722,10 +734,11 @@ async function connectCloudSession(user){
     const mergedExtraMaterials=Array.isArray(getConcreteBackup()?.extraMaterials)?getConcreteBackup().extraMaterials:[];
     const cloudPlanningRecords=Array.isArray(cloudData.concreteData?.planningRecords)?cloudData.concreteData.planningRecords:[];
     const cloudPlanningClients=Array.isArray(cloudData.concreteData?.planningClients)?cloudData.concreteData.planningClients:[];
-    if(mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedCalendar.length>cloudCalendar.length || mergedExtraMaterials.length>cloudExtraMaterials.length || (planningRecords||[]).length>cloudPlanningRecords.length || (planningClients||[]).length>cloudPlanningClients.length || JSON.stringify(studyArchive)!==JSON.stringify(cloudStudyArchive) || JSON.stringify(studyManualCompositions)!==JSON.stringify(cloudStudyManual)){
+    if(mergedTasks.length>cloudTasks.length || JSON.stringify(mergedTasks)!==JSON.stringify(cloudTasks) || mergedPdfs.length>cloudPdfs.length || !Array.isArray(cloudData.manualPdfs) || mergedBreakdowns.length>cloudBreakdowns.length || mergedMaintenance.length>cloudMaintenance.length || mergedCalibrations.length>cloudCalibrations.length || mergedCalendar.length>cloudCalendar.length || mergedExtraMaterials.length>cloudExtraMaterials.length || (planningRecords||[]).length>cloudPlanningRecords.length || (planningClients||[]).length>cloudPlanningClients.length || JSON.stringify(studyArchive)!==JSON.stringify(cloudStudyArchive) || JSON.stringify(studyManualCompositions)!==JSON.stringify(cloudStudyManual)){
       queueCloudSave();
       const recovered=[];
       if(mergedExtraMaterials.length>cloudExtraMaterials.length)recovered.push('materiais da biblioteca');
+      if(JSON.stringify(mergedTasks)!==JSON.stringify(cloudTasks))recovered.push('tarefas e estados de conclusão');
       if(mergedBreakdowns.length>cloudBreakdowns.length)recovered.push("avarias");
       if(mergedMaintenance.length>cloudMaintenance.length)recovered.push("manutenções");
       if(mergedCalibrations.length>cloudCalibrations.length)recovered.push("calibrações/ensaios");
@@ -767,7 +780,13 @@ let calendarViewDate=new Date();
 const $=id=>document.getElementById(id);
 const priorityRank={'Alta':0,'Média':1,'Baixa':2};
 function load(){try{tasks=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(tasks))tasks=[];tasks.forEach(t=>{if(!t.kind)t.kind='Tarefa interna';if(!t.supplier)t.supplier=''})}catch(e){tasks=[]}}
-function persist(){localStorage.setItem(KEY,JSON.stringify(tasks));render();renderTodayPanel();queueCloudSave()}
+function persist(){
+  const now=Date.now();
+  tasks=tasks.map(t=>({...t,updatedAt:t.updatedAt||now}));
+  localStorage.setItem(KEY,JSON.stringify(tasks));render();renderTodayPanel();
+  if(cloudUser&&cloudReady){flushCloudSave().catch(err=>{console.error('Erro ao sincronizar tarefas:',err);cloudStatus('Tarefa guardada neste dispositivo, mas a sincronização falhou: '+(err.message||'verifica a ligação.'));});}
+  else queueCloudSave();
+}
 function dateLabel(s){if(!s)return 'Sem prazo';const d=new Date(s+'T12:00:00');return d.toLocaleDateString('pt-PT',{day:'2-digit',month:'short',year:'numeric'})}
 function isOverdue(t){return t.due&&!t.done&&t.due<localToday()}
 function render(){
@@ -799,7 +818,7 @@ function renderTaskGroup(listId,items,emptyMessage){
  if(!items.length){list.innerHTML=`<div class="empty"><strong>${$('search').value.trim()?'Não encontrei registos':'Lista vazia'}</strong>${$('search').value.trim()?'Experimenta outra pesquisa.':emptyMessage}</div>`;return}
  for(const t of items){
   const el=document.createElement('article');el.className='task'+(t.done?' done':'');
-  const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='check';checkbox.checked=!!t.done;checkbox.setAttribute('aria-label','Marcar registo como concluído');checkbox.addEventListener('change',()=>{t.done=checkbox.checked;t.completedAt=t.done?Date.now():null;persist()});
+  const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='check';checkbox.checked=!!t.done;checkbox.setAttribute('aria-label','Marcar registo como concluído');checkbox.addEventListener('change',()=>{t.done=checkbox.checked;t.completedAt=t.done?Date.now():null;t.updatedAt=Date.now();persist()});
   const content=document.createElement('div');
   const top=document.createElement('div');top.className='tasktop';
   const title=document.createElement('div');title.className='tasktitle';title.textContent=t.title;
@@ -819,7 +838,7 @@ function renderTaskGroup(listId,items,emptyMessage){
   appendRecordPhotos(content,t.photos,'Fotografia do registo');
   const actions=document.createElement('div');actions.className='taskactions';
   const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>editTask(t.id);
-  const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=t.done?'Reabrir':'Concluir';toggle.onclick=()=>{t.done=!t.done;t.completedAt=t.done?Date.now():null;persist()};
+  const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=t.done?'Reabrir':'Concluir';toggle.onclick=()=>{t.done=!t.done;t.completedAt=t.done?Date.now():null;t.updatedAt=Date.now();persist()};
   actions.append(edit,toggle);
   if((t.kind||'Tarefa interna')==='Encomenda a fornecedor'){
     const message=buildOrderMessage(t);
@@ -862,7 +881,7 @@ function renderTodayPanel(){
   items.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||a.date.localeCompare(b.date));
   const list=$('todayList');list.innerHTML='';$('todayTotal').textContent=items.length+(items.length===1?' item':' itens');
   if(!items.length){list.innerHTML='<div class="today-empty">Não tens tarefas, manutenções ou calibrações vencidas/previstas para hoje.</div>';return}
-  items.forEach(item=>{const row=document.createElement('div');row.className='today-item '+(item.overdue?'overdue':item.kind==='task'?'due':'record');const mark=document.createElement('span');mark.className='today-mark';mark.textContent=item.overdue?'⚠️':item.kind==='maintenance'?'🔧':item.kind==='calibration'?'🧪':'•';const wrap=document.createElement('div');wrap.style.minWidth='0';wrap.style.flex='1';const title=document.createElement('div');title.textContent=item.title;const meta=document.createElement('div');meta.className='sub';meta.style.marginTop='4px';meta.textContent=(item.kind==='maintenance'?'Manutenção':item.kind==='calibration'?'Calibração/ensaio':'Tarefa')+' · '+item.area+' · '+(item.overdue?'Em atraso':'Para hoje');wrap.append(title,meta);row.append(mark,wrap);if(item.kind==='task'){const actions=document.createElement('div');actions.className='taskactions';actions.style.marginTop='0';const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>editTask(item.id);const done=document.createElement('button');done.type='button';done.className='secondary';done.textContent='Concluir';done.onclick=()=>{const task=tasks.find(t=>t.id===item.id);if(task){task.done=true;task.completedAt=Date.now();persist()}};actions.append(edit,done);row.append(actions)}list.append(row)});
+  items.forEach(item=>{const row=document.createElement('div');row.className='today-item '+(item.overdue?'overdue':item.kind==='task'?'due':'record');const mark=document.createElement('span');mark.className='today-mark';mark.textContent=item.overdue?'⚠️':item.kind==='maintenance'?'🔧':item.kind==='calibration'?'🧪':'•';const wrap=document.createElement('div');wrap.style.minWidth='0';wrap.style.flex='1';const title=document.createElement('div');title.textContent=item.title;const meta=document.createElement('div');meta.className='sub';meta.style.marginTop='4px';meta.textContent=(item.kind==='maintenance'?'Manutenção':item.kind==='calibration'?'Calibração/ensaio':'Tarefa')+' · '+item.area+' · '+(item.overdue?'Em atraso':'Para hoje');wrap.append(title,meta);row.append(mark,wrap);if(item.kind==='task'){const actions=document.createElement('div');actions.className='taskactions';actions.style.marginTop='0';const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>editTask(item.id);const done=document.createElement('button');done.type='button';done.className='secondary';done.textContent='Concluir';done.onclick=()=>{const task=tasks.find(t=>t.id===item.id);if(task){task.done=true;task.completedAt=Date.now();task.updatedAt=Date.now();persist()}};actions.append(edit,done);row.append(actions)}list.append(row)});
 }
 function calendarDateLabel(value){if(!value)return '';const d=new Date(value+'T12:00:00');return d.toLocaleDateString('pt-PT',{weekday:'short',day:'2-digit',month:'long',year:'numeric'});}
 function dayDiff(date){const today=new Date(localToday()+'T00:00:00'),target=new Date(date+'T00:00:00');return Math.round((target-today)/86400000);}
@@ -1331,7 +1350,7 @@ async function shareOrderWithAttachments(t,mode){const message=buildOrderMessage
 function appendRecordPhotos(container,photos,label){if(!Array.isArray(photos)||!photos.length)return;const box=document.createElement('div');box.className='photo-preview';photos.forEach((src,i)=>{if(isPdfData(src)){const item=document.createElement('div');item.className='photo-wrap';const name=document.createElement('span');name.textContent='📄 '+attachmentName(src,i);name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere;max-width:240px';const a=document.createElement('a');a.href='#';a.textContent='Abrir PDF';a.title='Abrir '+attachmentName(src,i);a.className='secondary';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};item.append(name,a);box.append(item)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt=label+' '+(i+1);img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title=label}};box.append(img)}});container.append(box)}
 ['task','maintenance','calibration'].forEach(kind=>{const input=$(kind+'Photos');if(input)input.addEventListener('change',()=>{const count=recordPhotoState[kind].length+(input.files?.length||0);if(count>4){alert('Podes associar até 4 ficheiros (imagens/PDFs) por registo.');input.value=''}renderRecordPhotoPreview(kind)});});
 // Interceptar o envio para comprimir e guardar também as fotografias, sem alterar os restantes campos.
-$('taskForm').addEventListener('submit',async e=>{e.preventDefault();e.stopImmediatePropagation();const btn=$('saveBtn');btn.disabled=true;btn.textContent='A preparar imagens…';const wasEditing=!!editingId;try{const title=$('taskTitle').value.trim();if(!title)return;const kind=$('taskKind').value,supplier=$('taskSupplier').value.trim();if(kind==='Encomenda a fornecedor'&&!supplier){$('taskSupplier').reportValidity();return}const photos=await readRecordPhotos('task');const data={title,area:$('taskArea').value,kind,supplier:kind==='Encomenda a fornecedor'?supplier:'',priority:$('taskPriority').value,due:$('taskDate').value,orderDate:kind==='Encomenda a fornecedor'?$('taskOrderDate').value:'',owner:$('taskOwner').value.trim(),notes:$('taskNotes').value.trim(),photos};if(editingId){const t=tasks.find(x=>x.id===editingId);if(!t)throw new Error('Não foi possível localizar a tarefa que estás a editar. Atualiza a página e tenta novamente.');Object.assign(t,data)}else tasks.push({...data,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),done:false,created:Date.now()});persist();resetForm()}catch(err){alert(err.message||'Não foi possível guardar as imagens. Experimenta imagens mais pequenas.')}finally{btn.disabled=false;btn.textContent=editingId?'Guardar alterações':'Adicionar tarefa'}},true);
+$('taskForm').addEventListener('submit',async e=>{e.preventDefault();e.stopImmediatePropagation();const btn=$('saveBtn');btn.disabled=true;btn.textContent='A preparar imagens…';const wasEditing=!!editingId;try{const title=$('taskTitle').value.trim();if(!title)return;const kind=$('taskKind').value,supplier=$('taskSupplier').value.trim();if(kind==='Encomenda a fornecedor'&&!supplier){$('taskSupplier').reportValidity();return}const photos=await readRecordPhotos('task');const data={title,area:$('taskArea').value,kind,supplier:kind==='Encomenda a fornecedor'?supplier:'',priority:$('taskPriority').value,due:$('taskDate').value,orderDate:kind==='Encomenda a fornecedor'?$('taskOrderDate').value:'',owner:$('taskOwner').value.trim(),notes:$('taskNotes').value.trim(),photos,updatedAt:Date.now()};if(editingId){const t=tasks.find(x=>x.id===editingId);if(!t)throw new Error('Não foi possível localizar a tarefa que estás a editar. Atualiza a página e tenta novamente.');Object.assign(t,data)}else tasks.push({...data,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),done:false,created:Date.now()});persist();resetForm()}catch(err){alert(err.message||'Não foi possível guardar as imagens. Experimenta imagens mais pequenas.')}finally{btn.disabled=false;btn.textContent=editingId?'Guardar alterações':'Adicionar tarefa'}},true);
 ['maintenance','calibration'].forEach(kind=>$(kind+'Form').addEventListener('submit',async e=>{e.preventDefault();e.stopImmediatePropagation();const isM=kind==='maintenance',prefix=kind,btn=$(prefix+'Save');btn.disabled=true;btn.textContent='A preparar imagens…';try{const fields=isM?['title','area','equipment','date','reminder','status','owner','notes']:['title','area','equipment','date','next','reminder','status','owner','notes'];const id=$(prefix+'Id').value||Date.now().toString(36)+Math.random().toString(36).slice(2,7);const old=(isM?maintenanceRecords:calibrationRecords).find(x=>x.id===id);const r={id,photos:await readRecordPhotos(kind)};fields.forEach(f=>{const el=$(prefix+f.charAt(0).toUpperCase()+f.slice(1));r[f]=el?el.value.trim():''});const arr=isM?maintenanceRecords:calibrationRecords,idx=arr.findIndex(x=>x.id===id);if(idx>=0)arr[idx]=r;else arr.push(r);saveRecords(kind);resetRecordForm(kind)}catch(err){alert(err.message||'Não foi possível guardar as imagens. Experimenta imagens mais pequenas.')}finally{btn.disabled=false;btn.textContent=isM?'Guardar manutenção':'Guardar registo'}},true));
 
 // Módulo independente de avarias
@@ -2171,7 +2190,8 @@ function getLatestDatedSheetName(sheetNames){
  if(dated.length)return dated.sort((a,b)=>b.time-a.time||b.index-a.index)[0].name;
  return (sheetNames||[]).length ? sheetNames[sheetNames.length-1] : null;
 }
-function headerIndex(headers, tests){return headers.findIndex(h=>tests.some(t=>String(h||'').toLocaleLowerCase('pt-PT').replace(/\s+/g,' ').includes(t)))}
+function headerIndex(headers, tests){return headers.findIndex(h=>tests.some(t=>String(h||'').toLocaleLowerCase('pt-PT').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').includes(String(t).toLocaleLowerCase('pt-PT').normalize('NFD').replace(/[\u0300-\u036f]/g,''))))}
+function parseExcelQuantity(value){if(value===null||value===undefined||value==='')return 0;if(typeof value==='number')return Number.isFinite(value)?value:0;let s=String(value).trim().replace(/\s/g,'');if(!s)return 0;if(s.includes(',')&&s.includes('.')){if(s.lastIndexOf(',')>s.lastIndexOf('.'))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'')}else if(s.includes(',')){s=s.replace(',','.')}const n=Number(s);return Number.isFinite(n)?n:0}
 function importConcreteExcel(file){
  if(!window.XLSX){alert('Não foi possível carregar o leitor Excel. Verifica a ligação à internet e tenta novamente.');return}
  const reader=new FileReader();reader.onload=e=>{
@@ -2196,7 +2216,7 @@ function importConcreteExcel(file){
      // Primeiro identifica pelo cabeçalho exato; se este não estiver disponível, usa a posição confirmada.
      cementI:(()=>{const j=headers.findIndex(x=>x.includes('cem i')&&!x.includes('cem ii')&&(x.includes('52,5')||x.includes('52.5')));return j>=0?j:7;})(),
      cementII:(()=>{const j=headers.findIndex(x=>x.includes('cem ii')&&(x.includes('42,5')||x.includes('42.5')));return j>=0?j:8;})(),
-     filler:headerIndex(headers,['filler']),
+     filler:headerIndex(headers,['filer','filler']),
     water:headerIndex(headers,['água','agua']),serenis:headerIndex(headers,['serenis']),plast700:headerIndex(headers,['plast 700']),optima88:headerIndex(headers,['optima 88']),tard33:headerIndex(headers,['tard33']),
     density:headerIndex(headers,['massa volúmica','massa volumica']),waterBinder:headerIndex(headers,['relação água/ligante','relacao agua/ligante'])
    };
@@ -2211,10 +2231,11 @@ function importConcreteExcel(file){
     const codeText=String(code||'').trim();if(!codeText)continue;
     if(incomingByCode.has(codeText)){duplicateCodes.push(codeText);continue}
     const c={code:codeText,name:String(name||'').trim(),margin:23,transport:14,extra1Name:'',extra1Price:0,extra1Qty:0,extra2Name:'',extra2Price:0,extra2Qty:0};
-    Object.keys(idx).filter(k=>!['code','name'].includes(k)).forEach(k=>{const j=idx[k];c[k]=j>=0?(Number(row[j])||0):0});
+    Object.keys(idx).filter(k=>!['code','name'].includes(k)).forEach(k=>{const j=idx[k];c[k]=j>=0?parseExcelQuantity(row[j]):0});
     incomingByCode.set(codeText,c);
    }
    if(!incomingByCode.size)throw new Error('Não encontrei composições com uma referência válida.');
+   const fillerHeaderFound=idx.filler>=0;
    const previousCount=concreteCompositions.length;
    const removedCount=previousCount;
    const preview=[
@@ -2223,6 +2244,7 @@ function importConcreteExcel(file){
     'Composições a importar: '+incomingByCode.size,
     'Registos atualmente existentes que serão apagados: '+previousCount,
     'Referências duplicadas no Excel ignoradas: '+duplicateCodes.length,
+    'Coluna de Filer identificada: '+(fillerHeaderFound?'Sim':'Não — as quantidades de Filer serão importadas a zero'),
     '',
     'A lista atual será apagada integralmente e substituída apenas pelas linhas válidas deste Excel.',
     'Não serão preservadas margens, transportes, materiais extra, observações ou outras configurações da lista anterior.',
