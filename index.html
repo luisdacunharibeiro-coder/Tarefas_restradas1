@@ -1879,7 +1879,11 @@ function saveSimulator(){
   c.code=nextGeneralConcreteReference();
  }
  if(concreteCompositions.some(x=>String(x.name||'').trim().toLocaleLowerCase('pt-PT')===c.name.toLocaleLowerCase('pt-PT'))&&!confirm('Já existe uma composição com esta designação. Queres adicionar mesmo assim como uma nova composição?'))return;
- c.density=Number(c.density)||0;c.waterBinder=0;
+ c.density=Number(c.density)||0;
+ // Calcular e guardar sempre a relação água/ligante equivalente ao adicionar ao catálogo geral.
+ const cementForWB=(Number(c.cementII)||0)+(Number(c.cementI)||0);
+ const binderForWB=cementForWB*0.85+(Number(c.filler)||0);
+ c.waterBinder=binderForWB>0?(Number(c.water)||0)/binderForWB:null;
  c.margin=Math.max(0,Number(c.margin)||0);c.transport=Math.max(0,Number(c.transport)||0);
  concreteMaterialMeta.forEach(([k])=>c[k]=Math.max(0,Number(c[k])||0));
  c.customMaterials=Array.isArray(c.customMaterials)?c.customMaterials:[];
