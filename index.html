@@ -389,7 +389,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
             <button type="button" class="primary" id="studySaveRecord">Guardar estudo</button>
             <button type="button" class="secondary" id="studyPreviewPdf">Pré-visualizar A4</button>
             <button type="button" class="secondary" id="studyGeneratePdf">Descarregar PDF</button>
-            <button type="button" class="secondary" id="studyPrepareEmail">Preparar email</button>
+            <button type="button" class="secondary" id="studySendEmail">✉ Enviar por email</button>
           </div>
           <div id="studyArchiveList"><span class="sub">Ainda não existem estudos guardados.</span></div>
           <div class="sub" style="margin-top:8px">Nota: o programa pode abrir um email já preenchido, mas o anexo PDF terá de ser adicionado no serviço de email depois de descarregado.</div>
@@ -2502,6 +2502,7 @@ function studyRenderArchive(){
    <div style="display:flex;gap:6px;flex-wrap:wrap">
     <button type="button" class="secondary" data-study-preview-record="${id}">Pré-visualizar</button>
     <button type="button" class="secondary" data-study-download-record="${id}">Descarregar PDF</button>
+    <button type="button" class="secondary" data-study-email-record="${id}">✉ Email</button>
     <button type="button" class="secondary" data-study-edit-record="${id}">Editar</button>
     <button type="button" class="secondary" data-study-delete="${id}" style="color:#a32626;border-color:#d9aaaa">Eliminar</button>
    </div>
@@ -2541,10 +2542,12 @@ async function studyGenerateArchivedRecord(id,mode){
 $('studyArchiveList').addEventListener('click',e=>{
  const preview=e.target.closest('[data-study-preview-record]');
  const download=e.target.closest('[data-study-download-record]');
+ const email=e.target.closest('[data-study-email-record]');
  const edit=e.target.closest('[data-study-edit-record]');
  const del=e.target.closest('[data-study-delete]');
  if(preview){studyGenerateArchivedRecord(preview.getAttribute('data-study-preview-record'),'preview');return;}
  if(download){studyGenerateArchivedRecord(download.getAttribute('data-study-download-record'),'save');return;}
+ if(email){studyGenerateArchivedRecord(email.getAttribute('data-study-email-record'),'email');return;}
  if(edit){studyLoadRecord(edit.getAttribute('data-study-edit-record'),true);$('studyClientName').scrollIntoView({behavior:'smooth',block:'center'});return;}
  if(del){const id=del.getAttribute('data-study-delete');if(!confirm('Eliminar este estudo guardado?'))return;studyArchive=studyArchive.filter(x=>x.id!==id);if(studyCurrentRecordId===id)studyCurrentRecordId=null;studyStoreArchive();studyRenderArchive();}
 });
@@ -2649,7 +2652,7 @@ async function buildConcreteStudyPdfDefinition(){
 async function renderConcreteStudyPdf(mode='save'){
  if(!studyGetSelectedCompositions().length){alert('Seleciona pelo menos uma composição na lista geral antes de continuar.');return;}
  if(!window.pdfMake||!window.pdfMake.createPdf){alert('Não foi possível carregar o novo motor de PDF. Verifica a ligação à internet e tenta novamente.');return;}
- const buttons=['studyGeneratePdf','studyPreviewPdf'];buttons.forEach(id=>{const b=$(id);if(b)b.disabled=true;});
+ const buttons=['studyGeneratePdf','studyPreviewPdf','studySendEmail'];buttons.forEach(id=>{const b=$(id);if(b)b.disabled=true;});
  let previewWindow=null;
  try{
   if(mode==='preview'){previewWindow=window.open('about:blank','_blank');if(!previewWindow)throw new Error('O navegador bloqueou a pré-visualização. Permite janelas pop-up para esta aplicação.');}
@@ -2663,6 +2666,19 @@ async function renderConcreteStudyPdf(mode='save'){
   const blob=await new Promise((resolve,reject)=>{try{pdf.getBlob(resolve)}catch(e){reject(e)}});
   if(mode==='preview'){
    const url=URL.createObjectURL(blob);previewWindow.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),120000);
+  }else if(mode==='email'){
+   const file=new File([blob],filename,{type:'application/pdf'});
+   const shareData={files:[file],title:`Estudo de Betão - ${clientFile} - ${workFile}`,text:`Exmos. Senhores,\n\nSegue em anexo o estudo de betão relativo à obra ${workFile}, do cliente ${clientFile}.\n\nCom os melhores cumprimentos,\nRestradas`};
+   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+    await navigator.share(shareData);
+   }else{
+    // Em navegadores sem partilha de ficheiros, descarrega o PDF e abre o email preenchido.
+    const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
+    const subject=encodeURIComponent(`Estudo de Betão - ${clientFile} - ${workFile}`);
+    const body=encodeURIComponent(`Exmos. Senhores,\n\nSegue em anexo o estudo de betão relativo à obra ${workFile}, do cliente ${clientFile}.\n\nCom os melhores cumprimentos,\nRestradas`);
+    alert('O PDF foi descarregado. No email que vai abrir, anexa o ficheiro descarregado.');
+    window.location.href=`mailto:?subject=${subject}&body=${body}`;
+   }
   }else{
    // Download direto com o nome definido, sem depender do nome predefinido do motor PDF.
    const url=URL.createObjectURL(blob);
@@ -2674,7 +2690,7 @@ async function renderConcreteStudyPdf(mode='save'){
 }
 $('studyGeneratePdf').addEventListener('click',()=>renderConcreteStudyPdf('save'));
 $('studyPreviewPdf').addEventListener('click',()=>renderConcreteStudyPdf('preview'));
-$('studyPrepareEmail').addEventListener('click',()=>{const subject=encodeURIComponent('Estudo de Betão – '+($('studyWorkName').value.trim()||''));const body=encodeURIComponent('Bom dia,\n\nSegue o estudo de betão relativo à obra '+($('studyWorkName').value.trim()||'')+' e ao cliente '+($('studyClientName').value.trim()||'')+'.\n\nCom os melhores cumprimentos,\nRestradas');window.location.href=`mailto:?subject=${subject}&body=${body}`;});
+$('studySendEmail').addEventListener('click',()=>renderConcreteStudyPdf('email'));
 studyRenderArchive();
 ['studyClientName','studyWorkName'].forEach(id=>{const el=$(id);if(el)el.value='';try{localStorage.removeItem('restradasStudy_'+id);}catch(e){}});
 
