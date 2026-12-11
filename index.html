@@ -2651,13 +2651,16 @@ async function renderConcreteStudyPdf(mode='save'){
  try{
   if(mode==='preview'){previewWindow=window.open('about:blank','_blank');if(!previewWindow)throw new Error('O navegador bloqueou a pré-visualização. Permite janelas pop-up para esta aplicação.');}
   const definition=await buildConcreteStudyPdfDefinition();
-  const safe=($('studyWorkName').value.trim()||'Estudo_de_Betao').replace(/[^a-z0-9-_ ]/gi,'').trim().replace(/\s+/g,'_');
+  const cleanFilePart=(value,fallback)=>String(value||'').trim().replace(/[\\/:*?"<>|]/g,'-').replace(/[\r\n]+/g,' ').replace(/\s+/g,' ').replace(/[. ]+$/g,'')||fallback;
+  const clientFile=cleanFilePart($('studyClientName').value,'Cliente');
+  const workFile=cleanFilePart($('studyWorkName').value,'Obra');
+  const filename=`Estudo de betão - ${clientFile} - ${workFile}.pdf`;
   const pdf=window.pdfMake.createPdf(definition);
   if(mode==='preview'){
    const blob=await new Promise((resolve,reject)=>{try{pdf.getBlob(resolve)}catch(e){reject(e)}});
    const url=URL.createObjectURL(blob);previewWindow.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),120000);
   }else{
-   pdf.download(`Estudo_de_Betao_${safe}.pdf`);
+   pdf.download(filename);
   }
  }catch(err){console.error(err);if(previewWindow&&!previewWindow.closed)previewWindow.close();alert('Não foi possível processar o PDF: '+(err.message||'erro desconhecido'));}
  finally{buttons.forEach(id=>{const b=$(id);if(b)b.disabled=false;});}
