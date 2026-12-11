@@ -2331,10 +2331,17 @@ function studyCompositionPage(c,index,logo,page,total){
   ['cementI','Cimento CEM I 52,5R'],['cementII','Cimento CEM II/A-L 42,5R'],['filler','Filer'],['water','Água'],
   ['serenis','Chryso SERENIS'],['plast700','Chryso Plast 700'],['optima88','Chryso Optima 88'],['tard33','Chryso TARD33']
  ];
- const rows=materials.filter(([key])=>Number(c[key])>0).map(([key,label])=>`<tr><th>${label}</th><td>${studyEsc(String(c[key]).replace('.',','))} kg/m³</td></tr>`);
- if(Array.isArray(c.customMaterials))c.customMaterials.forEach(m=>{const q=Number(String(m.qty??0).replace(',','.'))||0;if(q>0)rows.push(`<tr><th>${studyEsc(m.name||'Material adicional')}</th><td>${studyEsc(String(m.qty))} ${studyEsc(m.qtyUnit||'kg')}/m³</td></tr>`);});
- if(Number(c.density)>0)rows.push(`<tr><th>Massa volúmica</th><td>${studyEsc(String(c.density))} kg/m³</td></tr>`);
- if(c.waterBinder!==undefined&&c.waterBinder!==null&&String(c.waterBinder)!=='')rows.push(`<tr><th>Relação água/ligante</th><td>${studyEsc(String(c.waterBinder))}</td></tr>`);
+ const integerQty=new Set(['sandFine','sandMedium','gravel410','gravel814','gravel1122','cementI','cementII','filler','water']);
+ const fmtQty=(key,value)=>{const n=Number(String(value??'').replace(',','.'));if(!Number.isFinite(n))return studyEsc(String(value??''));return integerQty.has(key)?String(Math.round(n)):n.toFixed(2).replace('.',',');};
+ const rows=materials.filter(([key])=>Number(String(c[key]??'').replace(',','.'))>0).map(([key,label])=>`<tr><th>${label}</th><td>${fmtQty(key,c[key])} kg/m³</td></tr>`);
+ if(Array.isArray(c.customMaterials))c.customMaterials.forEach(m=>{const q=Number(String(m.qty??0).replace(',','.'))||0;if(q>0)rows.push(`<tr><th>${studyEsc(m.name||'Material adicional')}</th><td>${q.toFixed(2).replace('.',',')} ${studyEsc(m.qtyUnit||'kg')}/m³</td></tr>`);});
+ if(Number(c.density)>0)rows.push(`<tr><th>Massa volúmica</th><td>${Number(c.density).toFixed(2).replace('.',',')} kg/m³</td></tr>`);
+ const waterForWB=Number(String(c.water??'').replace(',','.'))||0;
+ const cementForWB=(Number(String(c.cementI??'').replace(',','.'))||0)+(Number(String(c.cementII??'').replace(',','.'))||0);
+ const fillerForWB=Number(String(c.filler??'').replace(',','.'))||0;
+ const binderForWB=cementForWB*0.85+fillerForWB;
+ const wbForPdf=binderForWB>0&&waterForWB>0?waterForWB/binderForWB:null;
+ rows.push(`<tr><th>Relação água/ligante</th><td>${wbForPdf===null?'Não calculável':wbForPdf.toFixed(2).replace('.',',')}</td></tr>`);
  if(!rows.length)rows.push('<tr><td colspan="2">Não existem dosagens de materiais registadas nesta composição.</td></tr>');
  const observation=c.observation?`<div class="study-note"><b>Observações:</b> ${studyEsc(c.observation)}</div>`:'';
  const body=`<div class="study-types"><b>COMPOSIÇÃO ${index+1}</b><div style="font-size:12pt;padding:2mm 0">${studyEsc(c.name||'Composição sem designação')}</div></div><h2>Dosagem dos componentes por metro cúbico</h2><table class="study-table"><thead><tr><th>Componente</th><th>Dosagem</th></tr></thead><tbody>${rows.join('')}</tbody></table>${observation}${index===studyGetSelectedCompositions().length-1?'<div class="study-signature" style="margin-top:42mm"><p>P´O Responsável Técnico,</p><div class="study-sign-line"></div><b>Responsável Técnico</b><br>Restradas – Revitalização de Estradas do Norte, Lda.</div>':''}`;
@@ -2554,15 +2561,18 @@ function studyPdfGetImageData(src){
 function studyPdfCompositionRows(c){
  const materials=[['sandFine','Areia fina 0/2'],['sandMedium','Areia média 0/4'],['gravel410','Brita 4/10'],['gravel814','Brita 8/14'],['gravel1122','Brita 11/22'],['cementI','Cimento CEM I 52,5R'],['cementII','Cimento CEM II/A-L 42,5R'],['filler','Filer'],['water','Água'],['serenis','Chryso SERENIS'],['plast700','Chryso Plast 700'],['optima88','Chryso Optima 88'],['tard33','Chryso TARD33']];
  const rows=[['Componente','Dosagem']];
- const additives=new Set(['serenis','plast700','optima88','tard33']);
+ const integerQty=new Set(['sandFine','sandMedium','gravel814','gravel1122','cementI','cementII','filler','water']);
  const decimal2=v=>{const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?n.toFixed(2).replace('.',','):String(v??'');};
- materials.forEach(([key,label])=>{const n=Number(String(c[key]??'').replace(',','.'));if(n>0){const quantity=additives.has(key)?decimal2(c[key]):String(c[key]).replace('.',',');rows.push([label,quantity+' kg/m³']);}});
- (Array.isArray(c.customMaterials)?c.customMaterials:[]).forEach(m=>{const n=Number(String(m.qty??0).replace(',','.'));if(m.name&&n>0)rows.push([String(m.name),String(m.qty)+' '+(m.qtyUnit||'kg')+'/m³']);});
- // A massa volúmica não integra a tabela de dosagens. A relação água/ligante é apresentada separadamente, arredondada a duas casas decimais.
- if(c.waterBinder!==undefined&&c.waterBinder!==null&&String(c.waterBinder)!==''){
-  const wb=Number(String(c.waterBinder).replace(',','.'));
-  if(Number.isFinite(wb))rows.push(['Relação água/ligante',wb.toFixed(2).replace('.',',')]);
- }
+ const quantityText=(key,v)=>{const n=Number(String(v??'').replace(',','.'));if(!Number.isFinite(n))return String(v??'');return integerQty.has(key)?String(Math.round(n)):decimal2(n);};
+ materials.forEach(([key,label])=>{const n=Number(String(c[key]??'').replace(',','.'));if(n>0){rows.push([label,quantityText(key,c[key])+' kg/m³']);}});
+ (Array.isArray(c.customMaterials)?c.customMaterials:[]).forEach(m=>{const n=Number(String(m.qty??0).replace(',','.'));if(m.name&&n>0)rows.push([String(m.name),decimal2(m.qty)+' '+(m.qtyUnit||'kg')+'/m³']);});
+ // Recalcular sempre a relação água/ligante a partir das dosagens atuais; não confiar no valor armazenado.
+ const water=Number(String(c.water??'').replace(',','.'))||0;
+ const cement=(Number(String(c.cementI??'').replace(',','.'))||0)+(Number(String(c.cementII??'').replace(',','.'))||0);
+ const filler=Number(String(c.filler??'').replace(',','.'))||0;
+ const binder=cement*0.85+filler;
+ if(binder>0&&water>0){const wb=water/binder;rows.push(['Relação água/ligante',wb.toFixed(2).replace('.',',')]);}
+ else rows.push(['Relação água/ligante','Não calculável']);
  if(rows.length===1)rows.push(['Sem dosagens registadas','—']);
  return rows;
 }
