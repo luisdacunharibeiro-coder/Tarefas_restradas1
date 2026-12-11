@@ -2594,10 +2594,10 @@ async function buildConcreteStudyPdfDefinition(){
  // Capa: grelha vetorial A4, sem conversão de HTML/canvas.
  content.push({table:{widths:[logo?105:'*','*'],body:[[{...(logo?{image:logo,fit:[95,42]}:{text:'RESTRADAS',bold:true,fontSize:18,color:'#fff'}),fillColor:'#205846',margin:[10,8,8,8]},{stack:[{text:company,bold:true,color:'#fff',fontSize:10},{text:tagline,color:'#fff',fontSize:8,margin:[0,4,0,0]}],fillColor:'#205846',margin:[10,14,10,8]}]]},layout:{hLineWidth:()=>0,vLineWidth:()=>0},margin:[0,0,0,24]});
  const coverLeft=[];
- if(photo)coverLeft.push({image:photo,fit:[238,178],alignment:'center',margin:[0,0,0,14]});
- coverLeft.push({text:'ESTUDO DE BETÃO',fontSize:21,bold:true,color:'#159b5a',alignment:'center',margin:[0,4,0,20]});
- coverLeft.push({text:[{text:'CLIENTE: ',bold:true},{text:client}],fontSize:10,bold:false,alignment:'center',margin:[0,0,0,8]});
- coverLeft.push({text:[{text:'OBRA: ',bold:true},{text:work}],fontSize:10,alignment:'center'});
+ if(photo)coverLeft.push({image:photo,fit:[250,235],alignment:'center',margin:[0,0,0,18]});
+ coverLeft.push({text:'ESTUDO DE BETÃO',fontSize:23,bold:true,color:'#159b5a',alignment:'left',margin:[0,8,0,20]});
+ coverLeft.push({text:[{text:'CLIENTE: ',bold:true},{text:client}],fontSize:10,bold:false,alignment:'left',margin:[0,0,0,8]});
+ coverLeft.push({text:[{text:'OBRA: ',bold:true},{text:work}],fontSize:10,alignment:'left'});
  const coverRight=[{text:'COMPOSIÇÕES DE BETÃO',fontSize:13,bold:true,color:'#666',margin:[0,0,0,9]},...coverList];
  content.push({columns:[{width:'49%',stack:coverLeft},{width:1,text:'',margin:[5,0,5,0]},{width:'49%',stack:coverRight}],columnGap:8,margin:[0,0,0,0]});
  // O rodapé da capa é colocado pelo callback footer do pdfmake, ancorado ao fundo da página.
