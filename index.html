@@ -2570,7 +2570,7 @@ function studyPdfGetImageData(src){
 function studyPdfCompositionRows(c){
  const materials=[['sandFine','Areia fina 0/2'],['sandMedium','Areia média 0/4'],['gravel410','Brita 4/10'],['gravel814','Brita 8/14'],['gravel1122','Brita 11/22'],['cementI','Cimento CEM I 52,5R'],['cementII','Cimento CEM II/A-L 42,5R'],['filler','Filer'],['water','Água'],['serenis','Chryso SERENIS'],['plast700','Chryso Plast 700'],['optima88','Chryso Optima 88'],['tard33','Chryso TARD33']];
  const rows=[['Componente','Dosagem']];
- const integerQty=new Set(['sandFine','sandMedium','gravel814','gravel1122','cementI','cementII','filler','water']);
+ const integerQty=new Set(['sandFine','sandMedium','gravel410','gravel814','gravel1122','cementI','cementII','filler','water']);
  const decimal2=v=>{const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?n.toFixed(2).replace('.',','):String(v??'');};
  const quantityText=(key,v)=>{const n=Number(String(v??'').replace(',','.'));if(!Number.isFinite(n))return String(v??'');return integerQty.has(key)?String(Math.round(n)):decimal2(n);};
  materials.forEach(([key,label])=>{const n=Number(String(c[key]??'').replace(',','.'));if(n>0){rows.push([label,quantityText(key,c[key])+' kg/m³']);}});
