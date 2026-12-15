@@ -1915,7 +1915,8 @@ async function exportCompositionSheet(c,mode='download',includeDetailedCost=fals
   workName=window.prompt('Indica o nome da obra:','');if(workName===null)return;workName=workName.trim();
  }
  if(!window.html2pdf){alert('Não foi possível carregar o gerador de PDF. Verifica a ligação à internet.');return}
- const filename=((c.code||'Composicao')+'_'+(c.name||'Betao')).replace(/[^a-zA-Z0-9_-]+/g,'_')+'.pdf';
+ const cleanPdfName=value=>String(value||'').trim().replace(/[\\/:*?"<>|]+/g,'_').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').replace(/[. ]+$/g,'');
+ const filename=`Composição_${cleanPdfName(c.code)||'Sem_referencia'}_${cleanPdfName(c.name)||'Sem_nome'}.pdf`;
  const host=document.createElement('div');
  host.style.cssText='position:absolute;left:0;top:0;width:210mm;min-height:20mm;background:#fff;z-index:2147483000;opacity:1;visibility:visible;display:block;pointer-events:none;overflow:visible;box-sizing:border-box;margin:0;padding:0;';
  host.innerHTML=compositionSheetHtml(c,clientName,workName,showProductionCost);document.body.appendChild(host);
