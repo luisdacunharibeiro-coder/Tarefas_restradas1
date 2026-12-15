@@ -1849,6 +1849,18 @@ function readSimulator(){
  c.customMaterials=readSimulatorCustomMaterials();
  return c;
 }
+// Regra única para todos os cálculos da relação água/ligante (A/L).
+// Com CEM I 52,5R: água / (cimento total + filer).
+// Sem CEM I 52,5R: água / (0,85 × cimento total + filer).
+function calculateWaterBinderRatio(c){
+ const water=Number(String(c?.water??'').replace(',','.'))||0;
+ const cementI=Number(String(c?.cementI??'').replace(',','.'))||0;
+ const cementII=Number(String(c?.cementII??'').replace(',','.'))||0;
+ const filler=Number(String(c?.filler??'').replace(',','.'))||0;
+ const cement=cementI+cementII;
+ const binder=(cementI>0?cement:cement*0.85)+filler;
+ return binder>0&&water>0?water/binder:null;
+}
 function calcSimulator(){
  const c=readSimulator();if(!c.name){alert('Indica a designação da composição.');$('simName').focus();return}
  const raw=concreteRawCost(c),sale=concreteSalePrice(c);concreteSimulatorDraft=c;
@@ -1881,10 +1893,8 @@ function saveSimulator(){
  if(concreteCompositions.some(x=>String(x.name||'').trim().toLocaleLowerCase('pt-PT')===c.name.toLocaleLowerCase('pt-PT'))&&!confirm('Já existe uma composição com esta designação. Queres adicionar mesmo assim como uma nova composição?'))return;
  c.density=Number(c.density)||0;
  // Calcular e guardar sempre a relação água/ligante equivalente ao adicionar ao catálogo geral.
- const cementForWB=(Number(c.cementII)||0)+(Number(c.cementI)||0);
- const binderForWB=cementForWB*0.85+(Number(c.filler)||0);
- c.waterBinder=binderForWB>0?(Number(c.water)||0)/binderForWB:null;
- c.margin=Math.max(0,Number(c.margin)||0);c.transport=Math.max(0,Number(c.transport)||0);
+ c.waterBinder=calculateWaterBinderRatio(c);
+  c.margin=Math.max(0,Number(c.margin)||0);c.transport=Math.max(0,Number(c.transport)||0);
  concreteMaterialMeta.forEach(([k])=>c[k]=Math.max(0,Number(c[k])||0));
  c.customMaterials=Array.isArray(c.customMaterials)?c.customMaterials:[];
  c.createdFrom='simulador-rapido';c.createdAt=new Date().toISOString();
@@ -1896,7 +1906,7 @@ function saveSimulator(){
 }
 function makeMiniAction(label,fn){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.style.cssText='margin:3px;padding:6px 8px;font-size:11px';b.onclick=fn;return b}
 function compositionQuantityLines(c){const lines=[];concreteMaterialMeta.forEach(([k,label])=>{const q=Number(c[k])||0;if(q>0)lines.push({label,qty:q,unit:'kg/m³'})});if((Number(c.otherAdjuvantQty)||0)>0&&String(c.otherAdjuvantName||'').trim())lines.push({label:String(c.otherAdjuvantName).trim()+' (outro adjuvante)',qty:Number(c.otherAdjuvantQty),unit:'kg/m³'});if(Array.isArray(c.customMaterials))c.customMaterials.forEach(m=>{if((Number(m.qty)||0)>0)lines.push({label:(m.name||'Material extra')+(m.note?' — '+m.note:''),qty:Number(m.qty)||0,unit:m.qtyUnit==='lt'?'Lt/m³':'kg/m³'});});return lines}
-function compositionSheetHtml(c,clientName="",workName="",showProductionCost=false){const lines=compositionQuantityLines(c);const water=Number(c.water)||0;const cement=(Number(c.cementII)||0)+(Number(c.cementI)||0);const filler=Number(c.filler)||0;const binder=cement*0.85+filler;const waterBinder=binder>0?water/binder:null;const costBlock=showProductionCost?`<div style="margin-top:18px;padding:12px;border:1px solid #ccd8d1;border-radius:8px;page-break-inside:avoid"><strong style="display:block;margin-bottom:8px">Discriminação do custo de produção (€/m³)</strong><div style="line-height:1.8;font-size:11px">${concreteBreakdown(c)}</div><p style="margin:8px 0 0;color:#68756f;font-size:10px">Discriminação calculada com os preços unitários atualmente definidos na biblioteca de materiais.</p></div>`:'';return `<div id="compositionPdfSheet" style="font-family:Arial,sans-serif;color:#18231f;width:180mm;padding:10mm;background:#fff"><div style="display:flex;align-items:center;gap:12px;border-bottom:3px solid #173b32;padding-bottom:10px;margin-bottom:18px"><img src="${document.querySelector('.brandline img')?.src||''}" alt="Logótipo Restradas" style="max-width:34mm;max-height:18mm;object-fit:contain"><div><h1 style="color:#173b32;margin:0;font-size:18px">Restradas - Revitalização de Estradas do Norte, Lda.</h1><p style="margin:4px 0;color:#68756f">Ficha de composição de betão · Dosagens por m³</p></div></div><h2 style="font-size:19px">${safeText(c.name||'Composição sem designação')}</h2><p><strong>Código:</strong> ${safeText(c.code||'—')}</p><p><strong>Data:</strong> ${new Date().toLocaleDateString('pt-PT')}</p>${clientName?`<p><strong>Cliente:</strong> ${safeText(clientName)}</p>`:""}${workName?`<p><strong>Obra:</strong> ${safeText(workName)}</p>`:""}${c.observation?`<p><strong>Observações:</strong> ${safeText(c.observation)}</p>`:""}<table style="width:100%;border-collapse:collapse;margin-top:18px;font-size:12px"><thead><tr style="background:#e8f3ed"><th style="text-align:left;padding:10px;border:1px solid #ccd8d1">Material</th><th style="text-align:right;padding:10px;border:1px solid #ccd8d1">Quantidade</th><th style="text-align:left;padding:10px;border:1px solid #ccd8d1">Unidade</th></tr></thead><tbody>${lines.map(x=>`<tr><td style="padding:9px;border:1px solid #ccd8d1">${safeText(x.label)}</td><td style="padding:9px;text-align:right;border:1px solid #ccd8d1">${num(x.qty,3)}</td><td style="padding:9px;border:1px solid #ccd8d1">${x.unit}</td></tr>`).join('')||'<tr><td colspan="3" style="padding:10px;border:1px solid #ccd8d1">Não existem dosagens registadas.</td></tr>'}</tbody></table><div style="margin-top:20px;padding:12px;background:#f4f6f5;border-radius:8px;font-size:13px"><strong>Relação água/ligante equivalente:</strong> ${waterBinder===null?'Não calculável':num(waterBinder,3)}<p style="margin:6px 0 0;color:#68756f;font-size:11px">Cálculo: água ÷ [(cimento × 0,85) + filer]</p></div>${costBlock}<p style="margin-top:24px;font-size:10px;color:#68756f">Documento de apoio à produção. Confirmar dosagens e condições de fabrico antes da utilização.</p></div>`}
+function compositionSheetHtml(c,clientName="",workName="",showProductionCost=false){const lines=compositionQuantityLines(c);const waterBinder=calculateWaterBinderRatio(c);const costBlock=showProductionCost?`<div style="margin-top:18px;padding:12px;border:1px solid #ccd8d1;border-radius:8px;page-break-inside:avoid"><strong style="display:block;margin-bottom:8px">Discriminação do custo de produção (€/m³)</strong><div style="line-height:1.8;font-size:11px">${concreteBreakdown(c)}</div><p style="margin:8px 0 0;color:#68756f;font-size:10px">Discriminação calculada com os preços unitários atualmente definidos na biblioteca de materiais.</p></div>`:'';return `<div id="compositionPdfSheet" style="font-family:Arial,sans-serif;color:#18231f;width:180mm;padding:10mm;background:#fff"><div style="display:flex;align-items:center;gap:12px;border-bottom:3px solid #173b32;padding-bottom:10px;margin-bottom:18px"><img src="${document.querySelector('.brandline img')?.src||''}" alt="Logótipo Restradas" style="max-width:34mm;max-height:18mm;object-fit:contain"><div><h1 style="color:#173b32;margin:0;font-size:18px">Restradas - Revitalização de Estradas do Norte, Lda.</h1><p style="margin:4px 0;color:#68756f">Ficha de composição de betão · Dosagens por m³</p></div></div><h2 style="font-size:19px">${safeText(c.name||'Composição sem designação')}</h2><p><strong>Código:</strong> ${safeText(c.code||'—')}</p><p><strong>Data:</strong> ${new Date().toLocaleDateString('pt-PT')}</p>${clientName?`<p><strong>Cliente:</strong> ${safeText(clientName)}</p>`:""}${workName?`<p><strong>Obra:</strong> ${safeText(workName)}</p>`:""}${c.observation?`<p><strong>Observações:</strong> ${safeText(c.observation)}</p>`:""}<table style="width:100%;border-collapse:collapse;margin-top:18px;font-size:12px"><thead><tr style="background:#e8f3ed"><th style="text-align:left;padding:10px;border:1px solid #ccd8d1">Material</th><th style="text-align:right;padding:10px;border:1px solid #ccd8d1">Quantidade</th><th style="text-align:left;padding:10px;border:1px solid #ccd8d1">Unidade</th></tr></thead><tbody>${lines.map(x=>`<tr><td style="padding:9px;border:1px solid #ccd8d1">${safeText(x.label)}</td><td style="padding:9px;text-align:right;border:1px solid #ccd8d1">${num(x.qty,3)}</td><td style="padding:9px;border:1px solid #ccd8d1">${x.unit}</td></tr>`).join('')||'<tr><td colspan="3" style="padding:10px;border:1px solid #ccd8d1">Não existem dosagens registadas.</td></tr>'}</tbody></table><div style="margin-top:20px;padding:12px;background:#f4f6f5;border-radius:8px;font-size:13px"><strong>Relação água/ligante equivalente:</strong> ${waterBinder===null?'Não calculável':num(waterBinder,3)}<p style="margin:6px 0 0;color:#68756f;font-size:11px">Cálculo: água ÷ [cimento + filer, quando existe CEM I 52,5R; caso contrário, (cimento × 0,85) + filer]</p></div>${costBlock}<p style="margin-top:24px;font-size:10px;color:#68756f">Documento de apoio à produção. Confirmar dosagens e condições de fabrico antes da utilização.</p></div>`}
 async function exportCompositionSheet(c,mode='download',includeDetailedCost=false) {
  const showProductionCost=includeDetailedCost?true:confirm('Pretende mostrar o custo de produção no PDF?\n\nOK = mostrar custos internos\nCancelar = ocultar custos internos');
  let clientName='',workName='';
@@ -2336,11 +2346,7 @@ function studyCompositionPage(c,index,logo,page,total){
  const rows=materials.filter(([key])=>Number(String(c[key]??'').replace(',','.'))>0).map(([key,label])=>`<tr><th>${label}</th><td>${fmtQty(key,c[key])} kg/m³</td></tr>`);
  if(Array.isArray(c.customMaterials))c.customMaterials.forEach(m=>{const q=Number(String(m.qty??0).replace(',','.'))||0;if(q>0)rows.push(`<tr><th>${studyEsc(m.name||'Material adicional')}</th><td>${q.toFixed(2).replace('.',',')} ${studyEsc(m.qtyUnit||'kg')}/m³</td></tr>`);});
  if(Number(c.density)>0)rows.push(`<tr><th>Massa volúmica</th><td>${Number(c.density).toFixed(2).replace('.',',')} kg/m³</td></tr>`);
- const waterForWB=Number(String(c.water??'').replace(',','.'))||0;
- const cementForWB=(Number(String(c.cementI??'').replace(',','.'))||0)+(Number(String(c.cementII??'').replace(',','.'))||0);
- const fillerForWB=Number(String(c.filler??'').replace(',','.'))||0;
- const binderForWB=cementForWB*0.85+fillerForWB;
- const wbForPdf=binderForWB>0&&waterForWB>0?waterForWB/binderForWB:null;
+ const wbForPdf=calculateWaterBinderRatio(c);
  rows.push(`<tr><th>Relação água/ligante</th><td>${wbForPdf===null?'Não calculável':wbForPdf.toFixed(2).replace('.',',')}</td></tr>`);
  if(!rows.length)rows.push('<tr><td colspan="2">Não existem dosagens de materiais registadas nesta composição.</td></tr>');
  const observation=c.observation?`<div class="study-note"><b>Observações:</b> ${studyEsc(c.observation)}</div>`:'';
@@ -2570,13 +2576,10 @@ function studyPdfCompositionRows(c){
  materials.forEach(([key,label])=>{const n=Number(String(c[key]??'').replace(',','.'));if(n>0){rows.push([label,quantityText(key,c[key])+' kg/m³']);}});
  (Array.isArray(c.customMaterials)?c.customMaterials:[]).forEach(m=>{const n=Number(String(m.qty??0).replace(',','.'));if(m.name&&n>0)rows.push([String(m.name),decimal2(m.qty)+' '+(m.qtyUnit||'kg')+'/m³']);});
  // Recalcular sempre a relação água/ligante a partir das dosagens atuais; não confiar no valor armazenado.
- const water=Number(String(c.water??'').replace(',','.'))||0;
- const cement=(Number(String(c.cementI??'').replace(',','.'))||0)+(Number(String(c.cementII??'').replace(',','.'))||0);
- const filler=Number(String(c.filler??'').replace(',','.'))||0;
- const binder=cement*0.85+filler;
- if(binder>0&&water>0){const wb=water/binder;rows.push(['Relação água/ligante',wb.toFixed(2).replace('.',',')]);}
- else rows.push(['Relação água/ligante','Não calculável']);
- if(rows.length===1)rows.push(['Sem dosagens registadas','—']);
+ const wb=calculateWaterBinderRatio(c);
+  if(wb!==null)rows.push(['Relação água/ligante',wb.toFixed(2).replace('.',',')]);
+  else rows.push(['Relação água/ligante','Não calculável']);
+  if(rows.length===1)rows.push(['Sem dosagens registadas','—']);
  return rows;
 }
 async function buildConcreteStudyPdfDefinition(){
