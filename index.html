@@ -638,9 +638,9 @@ function applyBackup(data){
   Object.entries(incomingDeleted).forEach(([id,stamp])=>{if(!calendarDeletionOverrides[id]||calendarStamp(stamp)>=calendarStamp(calendarDeletionOverrides[id]))calendarDeletionOverrides[id]=stamp;});
   try{localStorage.setItem(CALENDAR_DELETION_KEY,JSON.stringify(calendarDeletionOverrides));}catch(e){}
   const incomingOverrides=data.calendarCompletionOverrides&&typeof data.calendarCompletionOverrides==='object'?data.calendarCompletionOverrides:{};
-  calendarCompletionOverrides={...(calendarCompletionOverrides||{}),...incomingOverrides};
+  // Não substituir cegamente os estados locais pelos da nuvem: escolher, por evento, o registo com timestamp mais recente.
   const liveEvents=(Array.isArray(data.calendarEvents)?data.calendarEvents:[]).filter(ev=>!calendarDeletionOverrides[String(ev.id)]);
-  calendarEvents=mergeCalendarCompletionState(liveEvents,incomingOverrides);
+  calendarEvents=mergeCalendarCompletionState(liveEvents,incomingOverrides).filter(ev=>!calendarDeletionOverrides[String(ev.id)]);
   localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
   if(data.concreteData&&typeof applyConcreteBackup==='function')applyConcreteBackup(data.concreteData);
   localStorage.setItem(KEY,JSON.stringify(tasks));
@@ -969,7 +969,14 @@ function renderCalendarEventList(filterDate=''){
 }
 function renderCalendarReminders(){
  const panel=$('calendarReminderPanel'),list=$('calendarReminderList');if(!panel||!list)return;
- const items=calendarEvents.filter(e=>!e.done&&dayDiff(e.date)<=Number(e.reminderDays||0)).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+ const items=calendarEvents.filter(e=>{
+   if(calendarDeletionOverrides[String(e.id)])return false;
+   const override=calendarCompletionOverrides[String(e.id)];
+   const eventStamp=calendarStamp(e.updatedAt||e.completedAt||e.created);
+   const overrideStamp=calendarStamp(override?.updatedAt||override?.completedAt);
+   const isDone=override&&overrideStamp>=eventStamp?!!override.done:!!e.done;
+   return !isDone&&dayDiff(e.date)<=Number(e.reminderDays||0);
+ }).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
  list.innerHTML='';panel.classList.toggle('hidden',!items.length);
  items.forEach(ev=>{const row=document.createElement('div');row.className='calendar-reminder-item';const strong=document.createElement('strong');strong.textContent=ev.title;const meta=document.createElement('span');meta.textContent=`${ev.type||'Acontecimento'} · ${calendarDateLabel(ev.date)}${ev.time?' às '+ev.time:''} · ${dayDiff(ev.date)<0?'DATA ULTRAPASSADA':dayDiff(ev.date)===0?'É HOJE':`daqui a ${dayDiff(ev.date)} dia(s)`}`;row.append(strong,meta);list.append(row)});
 }
