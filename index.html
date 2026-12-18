@@ -610,8 +610,17 @@ let calendarCompletionOverrides={};
 try{const saved=JSON.parse(localStorage.getItem(CALENDAR_COMPLETION_KEY)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))calendarCompletionOverrides=saved;}catch(e){}
 function calendarStamp(value){if(value===null||value===undefined||value==='')return 0;if(typeof value==='number')return value;const n=Number(value);if(Number.isFinite(n))return n;const parsed=Date.parse(value);return Number.isFinite(parsed)?parsed:0;}
 function mergeCalendarCompletionState(events,extraOverrides={}){
-  const combined={...(calendarCompletionOverrides||{}),...(extraOverrides||{})};
-  const out=(Array.isArray(events)?events:[]).map(ev=>{const override=combined[String(ev.id)];if(!override)return ev;return calendarStamp(override.updatedAt)>=calendarStamp(ev.updatedAt||ev.completedAt||ev.created)?{...ev,done:!!override.done,updatedAt:override.updatedAt,completedAt:override.done?(override.completedAt||override.updatedAt):null}:ev;});
+  const combined={...(calendarCompletionOverrides||{})};
+  Object.entries(extraOverrides||{}).forEach(([id,incoming])=>{
+    const current=combined[id];
+    if(!current||calendarStamp(incoming?.updatedAt)>=calendarStamp(current?.updatedAt))combined[id]=incoming;
+  });
+  const out=(Array.isArray(events)?events:[]).map(ev=>{
+    const override=combined[String(ev.id)];if(!override)return ev;
+    const eventStamp=calendarStamp(ev.updatedAt||ev.completedAt||ev.created);
+    const overrideStamp=calendarStamp(override.updatedAt||override.completedAt);
+    return overrideStamp>=eventStamp?{...ev,done:!!override.done,updatedAt:override.updatedAt||ev.updatedAt,completedAt:override.done?(override.completedAt||override.updatedAt||null):null}:ev;
+  });
   calendarCompletionOverrides=combined;
   try{localStorage.setItem(CALENDAR_COMPLETION_KEY,JSON.stringify(calendarCompletionOverrides));}catch(e){}
   return out;
@@ -740,7 +749,7 @@ async function connectCloudSession(user){
       const map=new Map();
       [...(Array.isArray(remote)?remote:[]),...(Array.isArray(local)?local:[])].forEach(item=>{
         const id=String(item.id||'');if(!id)return;const previous=map.get(id);
-        const stamp=x=>Number(x.updatedAt||x.completedAt||x.created||0);
+        const stamp=x=>calendarStamp(x.updatedAt||x.completedAt||x.created||0);
         if(!previous||stamp(item)>=stamp(previous))map.set(id,item);
       });
       return [...map.values()];
@@ -917,7 +926,7 @@ function dayDiff(date){const today=new Date(localToday()+'T00:00:00'),target=new
 function saveCalendarEvents(){
   // Guardar o estado de conclusão separadamente: impede que uma cópia antiga da nuvem reabra o evento ao iniciar a aplicação.
   const now=Date.now();
-  calendarEvents=calendarEvents.map(ev=>{const stamp=calendarStamp(ev.updatedAt||ev.completedAt||ev.created);const current=calendarCompletionOverrides[String(ev.id)];if(!current||stamp>=calendarStamp(current.updatedAt))calendarCompletionOverrides[String(ev.id)]={done:!!ev.done,updatedAt:stamp||now,completedAt:ev.done?(ev.completedAt||stamp||now):null};return ev;});
+  calendarEvents=calendarEvents.map(ev=>{const stamp=calendarStamp(ev.updatedAt||ev.completedAt||ev.created)||now;calendarCompletionOverrides[String(ev.id)]={done:!!ev.done,updatedAt:stamp,completedAt:ev.done?(ev.completedAt||stamp):null};return ev;});
   localStorage.setItem(CALENDAR_COMPLETION_KEY,JSON.stringify(calendarCompletionOverrides));
   localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
   renderCalendar();renderCalendarReminders();
