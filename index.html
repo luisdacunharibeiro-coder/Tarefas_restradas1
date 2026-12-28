@@ -172,8 +172,8 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
 <body>
 <section id="cloudPanel" style="max-width:760px;margin:12px auto;padding:14px;background:#fff;border:1px solid #e0e7e3;border-radius:16px">
   <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
-    <div><strong>Sincronização entre dispositivos</strong><div id="cloudStatus" class="sub">A ligar ao Supabase…</div></div>
-    <button id="cloudLogout" class="secondary hidden" type="button">Terminar sessão</button>
+    <div><strong>Sincronização entre dispositivos</strong><div id="cloudStatus" class="sub">A ligar ao Supabase…</div><div id="cloudDetails" class="sub"></div></div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap"><button id="cloudSyncNow" class="primary hidden" type="button">Sincronizar agora</button><button id="cloudLogout" class="secondary hidden" type="button">Terminar sessão</button></div>
   </div>
   <form id="cloudLoginForm" style="margin-top:10px">
     <label for="cloudEmail">E-mail</label><input id="cloudEmail" type="email" autocomplete="username" required placeholder="O e-mail da tua conta Supabase">
@@ -601,20 +601,28 @@ const CONCRETE_EXCEL_TEMPLATE_B64="UEsDBBQAAAAIAAAAAACkAYS4WgEAALUCAAAaAAAAeGwvX
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_c8mVy4vQ2fJGSL2UufyAwg_64JlEOMj";
 // Sem a biblioteca do Supabase (por exemplo, sem internet) o programa continua a funcionar só neste dispositivo.
 const offlineAuth={async getSession(){return {data:{session:null},error:null}},async signInWithPassword(){return {data:null,error:{message:'sem ligação à internet. Liga-te e recarrega a página.'}}},async signOut(){},onAuthStateChange(){}};
-const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY):{auth:offlineAuth,removeChannel(){}};
+// O iPhone pode deixar pedidos pendurados quando suspende o programa: cada pedido tem um tempo máximo.
+function cloudFetch(url,options={}){
+  const control=new AbortController(),quick=!String(url).includes('/rest/')||((options.method||'GET')==='GET'&&String(url).includes('select=updated_at'));
+  const abort=()=>control.abort(),timer=setTimeout(abort,quick?20000:120000);
+  if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
+  return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
+}
+const APP_VERSION='v46';
+const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
-let cloudRealtimeChannel=null,cloudLastAppliedAt=null;
-function stopCloudRealtime(){if(cloudRealtimeChannel){supabaseClient.removeChannel(cloudRealtimeChannel);cloudRealtimeChannel=null;}}
+let cloudRealtimeChannel=null,cloudLastAppliedAt=null,cloudRealtimeOn=false;
+function stopCloudRealtime(){cloudRealtimeOn=false;if(cloudRealtimeChannel){supabaseClient.removeChannel(cloudRealtimeChannel);cloudRealtimeChannel=null;}}
 function startCloudRealtime(userId){
   stopCloudRealtime();
   if(!userId)return;
-  cloudRealtimeChannel=supabaseClient.channel('restradas-live-'+userId)
+  const channel=supabaseClient.channel('restradas-live-'+userId);
+  cloudRealtimeChannel=channel;
+  channel
     .on('postgres_changes',{event:'*',schema:'public',table:'tarefas_restradas_dados',filter:'user_id=eq.'+userId},receiveCloudChange)
-    .subscribe(status=>{
-      if(status==='SUBSCRIBED')cloudStatus('Ligado · sincronização em tempo real ativa');
-      else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')cloudStatus('Ligação ativa, mas o tempo real não está disponível. Ativa Realtime na tabela tarefas_restradas_dados do Supabase.');
-    });
+    // Sem tempo real, a verificação periódica (pullCloud) continua a trazer as alterações.
+    .subscribe(status=>{if(cloudRealtimeChannel===channel)cloudRealtimeOn=status==='SUBSCRIBED';});
 }
 
 const CALENDAR_COMPLETION_KEY='restradasCalendarCompletionOverridesV1';
@@ -682,7 +690,7 @@ function trackChanges(){
     const before=changeShadow[kind],after=new Map();let touched=false;
     def.get().forEach(r=>{
       const id=recordId(kind,r),print=recordFingerprint(r);
-      if(before.get(id)!==print){r.updatedAt=def.iso?new Date(now).toISOString():now;touched=true;}
+      if(before.get(id)!==print){const stamp=Math.max(now,recordStamp(r)+1);r.updatedAt=def.iso?new Date(stamp).toISOString():stamp;touched=true;}
       after.set(id,print);
     });
     before.forEach((_,id)=>{if(id&&!after.has(id)){(deletedRecords[kind]=deletedRecords[kind]||{})[id]=now;removed=true;}});
@@ -742,12 +750,26 @@ const attachmentsReady=(async()=>{
 // --- Junção de duas cópias dos dados: vence sempre a versão mais recente de cada registo. ---
 function mergeStampMaps(a,b){const out={...(a||{})};Object.entries(b||{}).forEach(([id,t])=>{if(!out[id]||calendarStamp(t)>calendarStamp(out[id]))out[id]=t;});return out;}
 function mergeDeleted(a,b){const out={};new Set([...Object.keys(a||{}),...Object.keys(b||{})]).forEach(k=>{out[k]=mergeStampMaps(a?.[k],b?.[k]);});return out;}
+// Conteúdo de um registo sem depender da ordem dos campos, dos campos vazios nem da forma como os anexos estão guardados.
+function recordContent(r){
+  const plain=v=>Array.isArray(v)?v.map(plain):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().filter(k=>k!=='updatedAt'&&v[k]!==''&&v[k]!==null&&v[k]!==undefined).map(k=>[k,plain(v[k])])):v;
+  const photo=p=>{const d=photoContent(p);return d.length>=1000?attachmentHash(d):(p&&p.__ref)||p;};
+  return JSON.stringify(plain(Array.isArray(r.photos)?{...r,photos:r.photos.map(photo)}:r));
+}
+// Mesmo registo, mesma data e conteúdo diferente (registos antigos sem data): fica o mais completo, com data nova para chegar aos outros dispositivos.
+function resolveTie(kind,previous,r){
+  if(kind==='compositions'||kind==='calendarEvents')return previous;
+  const a=recordContent(previous),b=recordContent(r);
+  if(a===b||b.length<a.length||(b.length===a.length&&b<a))return previous;
+  const stamp=recordStamp(r)+1;return {...r,updatedAt:SYNC_KINDS[kind].iso?new Date(stamp).toISOString():stamp};
+}
 function mergeRecords(kind,remote,local,deleted){
   const map=new Map(),contents=new Map();
   const add=r=>{
     if(!r||typeof r!=='object')return;const id=recordId(kind,r);if(!id)return;
     (Array.isArray(r.photos)?r.photos:[]).forEach(p=>{const d=photoContent(p);if(d.length>=1000)contents.set(attachmentHash(d),d);});
-    const previous=map.get(id);if(!previous||recordStamp(r)>recordStamp(previous))map.set(id,r);
+    const previous=map.get(id);const newer=previous?recordStamp(r)-recordStamp(previous):1;
+    if(newer>0)map.set(id,r);else if(newer===0)map.set(id,resolveTie(kind,previous,r));
   };
   (Array.isArray(remote)?remote:[]).forEach(add);(Array.isArray(local)?local:[]).forEach(add);
   return [...map].filter(([id,r])=>!isTombstoned(deleted,kind,id,recordStamp(r))).map(([,r])=>Array.isArray(r.photos)&&r.photos.some(p=>p&&p.__ref)?{...r,photos:r.photos.map(p=>unpackPhoto(p,contents))}:r);
@@ -801,17 +823,33 @@ function applyBackup(data){
   // Não substituir cegamente os estados locais pelos da nuvem: escolher, por evento, o registo com timestamp mais recente.
   calendarEvents=mergeCalendarCompletionState(Array.isArray(data.calendarEvents)?data.calendarEvents:[],data.calendarCompletionOverrides||{}).filter(ev=>!calendarEventDeleted(ev));
   if(data.concreteData)applyConcreteBackup(data.concreteData);
-  try{
-    localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
-    saveList(KEY,tasks);saveList(MAINT_KEY,maintenanceRecords);saveList(CAL_KEY,calibrationRecords);saveList(BREAKDOWN_KEY,breakdownRecords);
-  }catch(e){console.error('Não foi possível guardar localmente os dados recebidos:',e);}
+  // Com o armazenamento cheio, os dados recebidos continuam a aparecer no ecrã.
+  cloudStorageFull=false;
+  [[KEY,tasks],[MAINT_KEY,maintenanceRecords],[CAL_KEY,calibrationRecords],[BREAKDOWN_KEY,breakdownRecords]].forEach(([key,list])=>{try{saveList(key,list);}catch(e){cloudStorageFull=true;console.error('Não foi possível guardar localmente os dados recebidos:',e);}});
   resetChangeShadow();
   syncRecordsToCalendar();
   render();renderRecords("maintenance");renderRecords("calibration");renderBreakdowns();renderCalendar();renderCalendarReminders();renderTodayPanel();checkRecordNotifications();
   renderPlanning();
 }
 
-let cloudDirty=false,cloudConnecting=false;
+let cloudDirty=false,cloudConnecting=false,cloudDeclined=false,cloudStorageFull=false,cloudRetryAt=0;
+const CLOUD_POLL_MS=20000,CLOUD_RETRY_MS=60000;
+function clockLabel(){return new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});}
+// Estado depois de confirmar com a nuvem, com contagens para comparar o PC e o iPhone.
+function cloudSynced(){
+  cloudRetryAt=0;
+  cloudStatus('Sincronizado com a nuvem · '+clockLabel()+(cloudStorageFull?' · Atenção: este dispositivo está sem espaço e só mostra os dados com ligação à internet.':''));
+  showCloudDetails();
+}
+function showCloudDetails(){
+  const el=document.getElementById('cloudDetails');if(!el)return;
+  el.textContent=(cloudUser?'Conta '+(cloudUser.email||'')+' · '+maintenanceRecords.length+' manutenções · '+tasks.length+' tarefas · '+breakdownRecords.length+' avarias · ':'')+'Versão '+APP_VERSION;
+}
+function showCloudSession(on){
+  document.getElementById('cloudLoginForm').classList.toggle('hidden',on);
+  ['cloudLogout','cloudSyncNow'].forEach(id=>document.getElementById(id).classList.toggle('hidden',!on));
+  showCloudDetails();
+}
 const CLOUD_TABLE="tarefas_restradas_dados";
 async function readCloudRow(columns){
   const {data,error}=await supabaseClient.from(CLOUD_TABLE).select(columns).eq("user_id",cloudUser.id).maybeSingle();
@@ -831,26 +869,40 @@ async function absorbCloudRow(row){
   return localPdfsOnly||snapshotSignature(merged)!==snapshotSignature(remote);
 }
 async function writeCloudSnapshot(){
-  if(!cloudUser||!cloudReady)return false;
-  // Antes de escrever, juntar o que outro dispositivo tenha gravado entretanto.
-  const head=await readCloudRow("updated_at");
-  if(head&&calendarStamp(head.updated_at)!==calendarStamp(cloudLastAppliedAt)){
-    const row=await readCloudRow("dados,updated_at");
-    if(row&&row.dados&&typeof row.dados==='object')await absorbCloudRow(row);
+  for(let attempt=0;attempt<5;attempt++){
+    if(!cloudUser||!cloudReady)return false;
+    // Antes de escrever, juntar o que outro dispositivo tenha gravado entretanto.
+    const head=await readCloudRow("updated_at");
+    if(head&&calendarStamp(head.updated_at)!==calendarStamp(cloudLastAppliedAt)){
+      const row=await readCloudRow("dados,updated_at");
+      if(row&&row.dados&&typeof row.dados==='object'){await absorbCloudRow(row);head.updated_at=row.updated_at;}
+    }
+    cloudDirty=false;
+    try{
+      const snapshot=JSON.parse(JSON.stringify(currentBackup()));
+      if(window.restradasManualLibrary){
+        try{snapshot.manualPdfs=await window.restradasManualLibrary.exportAll();}
+        catch(e){
+          // Um PDF ilegível neste dispositivo não pode impedir a sincronização nem apagar os PDFs da nuvem.
+          console.error('PDFs não lidos neste dispositivo:',e);
+          const row=head?await readCloudRow("dados"):null;snapshot.manualPdfs=(row&&row.dados&&row.dados.manualPdfs)||[];
+        }
+      }
+      const snapshotAt=new Date().toISOString(),values={dados:snapshot,updated_at:snapshotAt};
+      cloudLastAppliedAt=snapshotAt;
+      const table=supabaseClient.from(CLOUD_TABLE);
+      // Só grava se a nuvem ainda for a que foi lida; se outro dispositivo gravou a meio, junta e repete.
+      const {data,error}=head
+        ?await table.update(values).eq("user_id",cloudUser.id).eq("updated_at",head.updated_at).select("updated_at")
+        :await table.insert({user_id:cloudUser.id,...values}).select("updated_at");
+      if(error)throw error;
+      if(data&&data.length){cloudLastAppliedAt=data[0].updated_at;cloudSynced();return true;}
+      cloudDirty=true;cloudLastAppliedAt=null;
+    }catch(e){cloudDirty=true;cloudLastAppliedAt=null;throw e;}
   }
-  cloudDirty=false;
-  try{
-    const snapshot=JSON.parse(JSON.stringify(currentBackup()));
-    if(window.restradasManualLibrary)snapshot.manualPdfs=await window.restradasManualLibrary.exportAll();
-    const snapshotAt=new Date().toISOString();
-    cloudLastAppliedAt=snapshotAt;
-    const {error}=await supabaseClient.from(CLOUD_TABLE).upsert({user_id:cloudUser.id,dados:snapshot,updated_at:snapshotAt},{onConflict:"user_id"});
-    if(error)throw error;
-  }catch(e){cloudDirty=true;cloudLastAppliedAt=null;throw e;}
-  cloudStatus("Sincronizado com a nuvem · "+new Date().toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"}));
-  return true;
+  throw new Error("a nuvem não aceitou a gravação.");
 }
-function reportSyncError(err){console.error("Erro de sincronização:",err);cloudStatus("Guardado neste dispositivo. A sincronização falhou e será repetida quando houver ligação: "+(err.message||"verifica a internet."));}
+function reportSyncError(err){cloudRetryAt=Date.now()+CLOUD_RETRY_MS;console.error("Erro de sincronização:",err);cloudStatus("Guardado neste dispositivo. A sincronização falhou e será repetida quando houver ligação: "+(err.message||"verifica a internet."));}
 function queueCloudSave(){
   trackChanges();cloudDirty=true;
   if(!cloudUser||!cloudReady)return;
@@ -875,30 +927,42 @@ function receiveCloudChange(payload){
     const row=incoming.dados&&typeof incoming.dados==='object'?incoming:await readCloudRow("dados,updated_at");
     if(!row||!row.dados)return;
     if(await absorbCloudRow(row))queueCloudSave();
-    cloudStatus('Sincronizado em tempo real · '+new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}));
+    cloudSynced();
   }).catch(reportSyncError);
+}
+// Vai buscar à nuvem o que os outros dispositivos gravaram e envia o que falta enviar daqui.
+function pullCloud(){
+  cloudWriteChain=cloudWriteChain.catch(()=>{}).then(async()=>{
+    if(!cloudUser||!cloudReady)return;
+    const head=await readCloudRow("updated_at");
+    if(head&&calendarStamp(head.updated_at)!==calendarStamp(cloudLastAppliedAt)){
+      const row=await readCloudRow("dados,updated_at");
+      if(row&&row.dados&&typeof row.dados==='object'&&await absorbCloudRow(row))cloudDirty=true;
+    }
+    if(cloudDirty||!head)await writeCloudSnapshot();else cloudSynced();
+  });
+  return cloudWriteChain;
 }
 async function connectCloudSession(user){
   if(cloudConnecting)return;cloudConnecting=true;
   try{
-    cloudUser=user;cloudReady=false;
-    document.getElementById("cloudLoginForm").classList.add("hidden");
-    document.getElementById("cloudLogout").classList.remove("hidden");
+    cloudUser=user;cloudReady=false;cloudDeclined=false;
+    showCloudSession(true);
     cloudStatus("A carregar os dados da nuvem…");
     await attachmentsReady;
     let row;
     try{row=await readCloudRow("dados,updated_at");}
-    catch(error){cloudStatus("Não foi possível ler os dados da nuvem. Os dados ficam guardados neste dispositivo e volto a tentar quando houver ligação. ("+(error.message||"sem ligação")+")");return;}
+    catch(error){cloudRetryAt=Date.now()+CLOUD_POLL_MS/2;cloudStatus("Não foi possível ler os dados da nuvem. Os dados ficam guardados neste dispositivo e volto a tentar quando houver ligação. ("+(error.message||"sem ligação")+")");return;}
     if(row&&row.dados&&typeof row.dados==="object"){
       const outdated=await absorbCloudRow(row);
       cloudReady=true;
       if(outdated){cloudStatus("A enviar para a nuvem as alterações feitas neste dispositivo…");queueCloudSave();}
-      else{cloudDirty=false;cloudStatus("Ligado e sincronizado. Podes usar o PC e o iPhone.");}
+      else{cloudDirty=false;cloudSynced();}
     }else{
       const pdfs=window.restradasManualLibrary?await window.restradasManualLibrary.exportAll():[];
       const localHasData=pdfs.length>0||calendarEvents.length>0||Object.values(SYNC_KINDS).some(d=>d.get().length>0);
       if(localHasData&&!confirm("Ainda não existem dados na nuvem. Queres copiar para o Supabase os dados que estão guardados neste dispositivo?")){
-        cloudStatus("Ligado, mas sem sincronizar: os dados continuam só neste dispositivo. Recarrega a página para voltar a escolher.");return;
+        cloudDeclined=true;cloudStatus("Ligado, mas sem sincronizar: os dados continuam só neste dispositivo. Recarrega a página para voltar a escolher.");return;
       }
       cloudReady=true;queueCloudSave();cloudStatus("A enviar os dados deste dispositivo para a nuvem…");
     }
@@ -907,15 +971,27 @@ async function connectCloudSession(user){
   }finally{cloudConnecting=false;}
 }
 async function resumeCloud(){
-  if(!window.supabase)return;
+  if(!window.supabase||cloudConnecting||cloudDeclined)return;
   try{
     if(!cloudUser){const {data}=await supabaseClient.auth.getSession();if(data&&data.session)await connectCloudSession(data.session.user);return;}
     if(!cloudReady)await connectCloudSession(cloudUser);
-    else{if(cloudDirty)await flushCloudSave();syncProposals();}
+    else{
+      if(!cloudRealtimeOn)startCloudRealtime(cloudUser.id);
+      await pullCloud();syncProposals();
+    }
   }catch(e){reportSyncError(e);}
 }
 window.addEventListener('online',resumeCloud);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cloudDirty&&cloudUser)resumeCloud();});
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeCloud();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')resumeCloud();
+  else if(cloudDirty&&cloudUser&&cloudReady)flushCloudSave().catch(reportSyncError);
+});
+// Com o programa à vista, confirma regularmente se há novidades: não depende só do tempo real.
+setInterval(()=>{
+  if(document.visibilityState!=='visible'||!cloudUser||cloudConnecting||cloudDeclined||Date.now()<cloudRetryAt)return;
+  (cloudReady?pullCloud():connectCloudSession(cloudUser)).catch(reportSyncError);
+},CLOUD_POLL_MS);
 
 // --- Propostas comerciais: cada PDF é sincronizado à parte, na tabela restradas_propostas. ---
 const PROPOSAL_TABLE='restradas_propostas';
@@ -1355,7 +1431,7 @@ function syncRecordsToCalendar(){
     auto.push({id:'auto-c-'+r.id,sourceKey,title:(isTest?'Ensaio: ':'Calibração: ')+(r.title||'Registo'),type:isTest?'Ensaio':'Calibração',area:r.area||'Geral',date,time:'',reminderDays:0,location:r.equipment||'',owner:r.owner||'',notes:r.notes||'',done:previous&&previous.date===date?!!previous.done:false,...(previous&&previous.date===date&&previous.updatedAt?{updatedAt:previous.updatedAt,completedAt:previous.completedAt||null}:{}),autoGenerated:true});
   });
   calendarEvents=[...keep,...auto];
-  localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));
+  try{localStorage.setItem(CALENDAR_KEY,JSON.stringify(calendarEvents));}catch(e){console.error('Não foi possível guardar a agenda neste dispositivo:',e);}
 }
 function saveRecords(kind){
   const isM=kind==='maintenance';
@@ -1661,13 +1737,19 @@ $('cloudLoginForm').addEventListener('submit',async e=>{
   $('cloudPassword').value='';
   await connectCloudSession(data.user);
 });
+$('cloudSyncNow').onclick=async()=>{
+  const btn=$('cloudSyncNow');btn.disabled=true;cloudStatus('A sincronizar…');
+  if(cloudDeclined)cloudDeclined=false;
+  try{await resumeCloud();}finally{btn.disabled=false;}
+};
 $('cloudLogout').onclick=async()=>{
   await supabaseClient.auth.signOut();stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;
-  $('cloudLoginForm').classList.remove('hidden');$('cloudLogout').classList.add('hidden');
+  showCloudSession(false);
   cloudStatus('Sessão terminada. Os dados locais continuam guardados neste dispositivo.');
 };
 
 
+showCloudDetails();
 load();loadCalendarEvents();render();renderRecords('maintenance');renderRecords('calibration');renderBreakdowns();renderTodayPanel();checkNotifications();checkRecordNotifications();
 (async()=>{
   const {data,error}=await supabaseClient.auth.getSession();
@@ -1676,7 +1758,10 @@ load();loadCalendarEvents();render();renderRecords('maintenance');renderRecords(
   else cloudStatus(window.supabase?'Inicia sessão para sincronizar entre PC e iPhone.':'Sem ligação à nuvem. Podes trabalhar: os dados ficam neste dispositivo e sincronizam quando reabrires o programa com internet.');
 })();
 supabaseClient.auth.onAuthStateChange((event,session)=>{
-  if(event==='SIGNED_OUT'){stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;}
+  if(event==='SIGNED_OUT'){
+    stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;showCloudSession(false);
+    cloudStatus('A sessão terminou neste dispositivo. Volta a iniciar sessão para sincronizar; o que escreveres fica guardado aqui e segue depois.');
+  }
 });
 setInterval(checkNotifications, 15*60*1000);
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
