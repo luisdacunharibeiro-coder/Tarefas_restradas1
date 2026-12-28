@@ -1419,16 +1419,21 @@ function renderRecords(kind){
   $(isM?'maintenanceCount':'calibrationCount').textContent=records.length+' '+(records.length===1?'registo':'registos');
   list.innerHTML='';
   if(!records.length){list.innerHTML='<div class="empty"><strong>Sem registos ainda</strong>Preenche o formulário acima para adicionar o primeiro registo.</div>';return}
-  // Ordenar pela próxima data relevante, da mais próxima para a mais distante.
-  // Registos sem data ficam no fim, tal como as manutenções realizadas sem próxima data. Nas manutenções usa-se a data prevista;
-  // nas calibrações/ensaios usa-se a próxima data prevista.
+  // Manutenções: primeiro as realizadas, da data de realização mais recente para a mais antiga;
+  // depois as que estão por realizar, da data prevista mais próxima para a mais distante.
+  // Na mesma data, aparece primeiro a última acrescentada (o id começa pela hora de criação).
+  // Calibrações/ensaios: pela próxima data prevista, da mais próxima para a mais distante.
+  // Registos sem data ficam no fim.
   records.sort((a,b)=>{
-    const dateA=isM?(a.status==='Realizada'?(a.next||''):(a.date||'')):(a.next||'');
-    const dateB=isM?(b.status==='Realizada'?(b.next||''):(b.date||'')):(b.next||'');
-    if(!dateA && !dateB) return 0;
-    if(!dateA) return 1;
-    if(!dateB) return -1;
-    return dateA.localeCompare(dateB);
+    const doneA=isM&&a.status==='Realizada', doneB=isM&&b.status==='Realizada';
+    if(doneA!==doneB)return doneA?-1:1;
+    const dateA=(isM?a.date:a.next)||'', dateB=(isM?b.date:b.next)||'';
+    if(dateA!==dateB){
+      if(!dateA)return 1;
+      if(!dateB)return -1;
+      return doneA?dateB.localeCompare(dateA):dateA.localeCompare(dateB);
+    }
+    return isM?String(b.id).localeCompare(String(a.id)):0;
   });
   records.forEach(r=>{
     const el=document.createElement('article');el.className='task record';
