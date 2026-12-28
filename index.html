@@ -604,11 +604,11 @@ const offlineAuth={async getSession(){return {data:{session:null},error:null}},a
 // O iPhone pode deixar pedidos pendurados quando suspende o programa: cada pedido tem um tempo máximo.
 function cloudFetch(url,options={}){
   const control=new AbortController(),quick=!String(url).includes('/rest/')||((options.method||'GET')==='GET'&&String(url).includes('select=updated_at'));
-  const abort=()=>control.abort(),timer=setTimeout(abort,quick?20000:120000);
+  const abort=()=>control.abort(),timer=setTimeout(abort,quick?20000:180000);
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v46';
+const APP_VERSION='v47';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -839,11 +839,11 @@ function clockLabel(){return new Date().toLocaleTimeString('pt-PT',{hour:'2-digi
 function cloudSynced(){
   cloudRetryAt=0;
   cloudStatus('Sincronizado com a nuvem · '+clockLabel()+(cloudStorageFull?' · Atenção: este dispositivo está sem espaço e só mostra os dados com ligação à internet.':''));
-  showCloudDetails();
+  showCloudDetails();syncAttachments();
 }
 function showCloudDetails(){
   const el=document.getElementById('cloudDetails');if(!el)return;
-  el.textContent=(cloudUser?'Conta '+(cloudUser.email||'')+' · '+maintenanceRecords.length+' manutenções · '+tasks.length+' tarefas · '+breakdownRecords.length+' avarias · ':'')+'Versão '+APP_VERSION;
+  el.textContent=(cloudUser?'Conta '+(cloudUser.email||'')+' · '+maintenanceRecords.length+' manutenções · '+tasks.length+' tarefas · '+breakdownRecords.length+' avarias · '+(attachmentNote?attachmentNote+' · ':''):'')+'Versão '+APP_VERSION;
 }
 function showCloudSession(on){
   document.getElementById('cloudLoginForm').classList.toggle('hidden',on);
@@ -861,12 +861,128 @@ async function absorbCloudRow(row){
   const remote=row.dados,merged=mergeSnapshots(remote,currentBackup());
   applyBackup(merged);
   cloudLastAppliedAt=row.updated_at||null;
-  const library=window.restradasManualLibrary;let localPdfsOnly=false;
+  cloudPdfs=Array.isArray(remote.manualPdfs)?remote.manualPdfs:[];cloudInline=inlinePhotos(remote);
+  const gone=deletedRecords.pdfs||{},keys=new Set(cloudPdfs.map(pdfSyncKey));
+  let pdfsChanged=[...keys].some(k=>gone[k]);
+  const library=window.restradasManualLibrary;
   if(library){
-    try{await library.importAll(remote.manualPdfs||[]);localPdfsOnly=await library.hasNewerThan(remote.manualPdfs||[]);}
+    try{await within(library.importAll(cloudPdfs));pdfsChanged=pdfsChanged||(await within(library.list())).some(p=>!keys.has(p.syncId));}
     catch(e){console.error("Erro ao restaurar PDFs da nuvem",e);}
   }
-  return localPdfsOnly||snapshotSignature(merged)!==snapshotSignature(remote);
+  // Uma cópia com anexos lá dentro (até à v46) é logo substituída por uma leve; tenta-se uma vez por abertura.
+  const heavy=!migrationTried&&(cloudInline.size>0||cloudPdfs.some(p=>p&&p.dataUrl));
+  return heavy||pdfsChanged||snapshotSignature(merged)!==snapshotSignature(remote);
+}
+
+// --- Anexos na nuvem: a linha principal só leva textos e referências; cada fotografia ou PDF segue à parte,
+// uma única vez, na tabela restradas_propostas (ids "anexo-…"). Assim, uma nota nova não espera pelos ficheiros. ---
+const ATTACHMENT_PREFIX='anexo-';
+let cloudAttachments=null,cloudInline=new Map(),cloudPdfs=[],migrationTried=false,attachmentNote='',attachmentSyncRunning=false,attachmentRetryAt=0;
+const PHOTO_KINDS=Object.keys(SYNC_KINDS).filter(k=>SYNC_KINDS[k].photos);
+function pdfSyncKey(p){return p.syncId||('pdf-'+p.created+'-'+p.name+'-'+p.size);}
+function within(promise,ms=20000){let timer;return Promise.race([promise,new Promise((_,no)=>{timer=setTimeout(()=>no(new Error('o armazenamento de documentos não respondeu')),ms);})]).finally(()=>clearTimeout(timer));}
+function inlinePhotos(data){
+  const out=new Map();
+  PHOTO_KINDS.forEach(k=>(Array.isArray(data[k])?data[k]:[]).forEach(r=>(Array.isArray(r.photos)?r.photos:[]).forEach(p=>{const d=photoContent(p);if(d.length>=1000)out.set(attachmentHash(d),d);})));
+  return out;
+}
+function photoRef(p){
+  const data=photoContent(p);if(data.length<1000)return p;
+  const hash=attachmentHash(data);if(cloudInline.has(hash)&&!cloudAttachments.has(ATTACHMENT_PREFIX+hash))return p;
+  if(typeof p==='string')return {__ref:hash};
+  const {data:_,...rest}=p;return {...rest,__ref:hash};
+}
+function resetCloudAttachments(){cloudAttachments=null;cloudInline=new Map();cloudPdfs=[];migrationTried=false;attachmentNote='';}
+async function listCloudAttachments(){
+  const ids=new Set();
+  for(let from=0;;from+=1000){
+    const {data,error}=await supabaseClient.from(PROPOSAL_TABLE).select('id').eq('user_id',cloudUser.id).like('id',ATTACHMENT_PREFIX+'%').order('id').range(from,from+999);
+    if(error)throw error;(data||[]).forEach(r=>ids.add(r.id));
+    if(!data||data.length<1000)break;
+  }
+  cloudAttachments=ids;
+}
+// O conteúdo vai em "conteudo" (e não em "dataUrl") para nunca ser confundido com uma proposta.
+async function uploadAttachment(id,conteudo){
+  const {error}=await supabaseClient.from(PROPOSAL_TABLE).upsert({user_id:cloudUser.id,id,dados:{conteudo},eliminado:false,updated_at:new Date().toISOString()},{onConflict:'user_id,id'});
+  if(error)throw error;cloudAttachments.add(id);
+}
+// Os anexos que só estão dentro da cópia antiga são guardados à parte antes de saírem dela.
+async function migrateInlineAttachments(){
+  const items=[...[...cloudInline].map(([h,d])=>[ATTACHMENT_PREFIX+h,d]),...cloudPdfs.filter(p=>p&&p.dataUrl).map(p=>[ATTACHMENT_PREFIX+pdfSyncKey(p),p.dataUrl])].filter(([id])=>!cloudAttachments.has(id));
+  for(const [i,[id,data]] of items.entries()){
+    cloudStatus('A separar os anexos dos textos: '+(i+1)+' de '+items.length+'… Mantém o programa aberto.');
+    // Se um anexo falhar, fica onde estava; sem ligação à nuvem, a leitura seguinte falha e tenta-se mais tarde.
+    try{await uploadAttachment(id,data);}
+    catch(e){console.error('Anexo não enviado:',id,e);await readCloudRow("updated_at");}
+  }
+  migrationTried=true;
+}
+async function pdfIndex(){
+  const gone=deletedRecords.pdfs||{},out=new Map();
+  cloudPdfs.forEach(p=>{if(!p)return;const key=pdfSyncKey(p);if(gone[key])return;
+    if(p.dataUrl&&cloudAttachments.has(ATTACHMENT_PREFIX+key)){const {dataUrl,...rest}=p;out.set(key,{...rest,syncId:key});}else out.set(key,p);});
+  // Se os PDFs deste dispositivo não puderem ser lidos, fica a lista que já estava na nuvem.
+  if(window.restradasManualLibrary)try{(await within(window.restradasManualLibrary.list())).forEach(p=>{if(!out.has(p.syncId)&&!gone[p.syncId])out.set(p.syncId,p);});}catch(e){console.error('PDFs não lidos neste dispositivo:',e);}
+  return [...out.values()];
+}
+function missingPhotos(){
+  const out=new Set();
+  PHOTO_KINDS.forEach(k=>SYNC_KINDS[k].get().forEach(r=>(Array.isArray(r.photos)?r.photos:[]).forEach(p=>{if(attachmentMissing(p))out.add(p.__ref);})));
+  return out;
+}
+// Coloca nos registos os anexos recebidos, sem os marcar como alterados.
+function fillPhotos(contents){
+  PHOTO_KINDS.forEach(kind=>{
+    const def=SYNC_KINDS[kind];let touched=false;
+    def.get().forEach(r=>{
+      if(!Array.isArray(r.photos)||!r.photos.some(p=>attachmentMissing(p)&&contents.has(p.__ref)))return;
+      const id=recordId(kind,r),same=changeShadow[kind].get(id)===recordFingerprint(r);
+      r.photos=r.photos.map(p=>unpackPhoto(p,contents));touched=true;
+      if(same)changeShadow[kind].set(id,recordFingerprint(r));
+    });
+    if(touched)try{saveList(def.key(),def.get());}catch(e){console.error(e);}
+  });
+  render();renderRecords('maintenance');renderRecords('calibration');renderBreakdowns();
+}
+// Envia os anexos novos deste dispositivo e recebe os que faltam aqui, um de cada vez.
+async function syncAttachments(){
+  if(attachmentSyncRunning||!cloudUser||!cloudReady||Date.now()<attachmentRetryAt)return;
+  attachmentSyncRunning=true;
+  const uid=cloudUser.id,active=()=>cloudUser&&cloudUser.id===uid&&cloudReady,note=t=>{attachmentNote=t;showCloudDetails();};
+  try{
+    const library=window.restradasManualLibrary,gone=deletedRecords.pdfs||{};
+    let pdfs=[];if(library)try{pdfs=await within(library.list());}catch(e){console.error(e);}
+    if(!active())return;
+    if(!cloudAttachments)await listCloudAttachments();
+    const local=new Set(pdfs.map(p=>p.syncId)),up=[];
+    inlinePhotos(currentBackup()).forEach((d,h)=>up.push([ATTACHMENT_PREFIX+h,async()=>d]));
+    pdfs.forEach(p=>{if(!gone[p.syncId])up.push([ATTACHMENT_PREFIX+p.syncId,()=>within(library.read(p.syncId),60000)]);});
+    const send=up.filter(([id])=>!cloudAttachments.has(id));
+    let failed=null;
+    for(const [i,[id,read]] of send.entries()){
+      if(!active())return;note('a enviar anexo '+(i+1)+' de '+send.length);
+      try{const d=await read();if(d)await uploadAttachment(id,d);}catch(e){failed=e;console.error('Anexo não enviado:',id,e);}
+    }
+    for(const key of Object.keys(gone)){
+      const id=ATTACHMENT_PREFIX+key;if(!active())return;if(!cloudAttachments.has(id))continue;
+      const {error}=await supabaseClient.from(PROPOSAL_TABLE).delete().eq('user_id',uid).eq('id',id);if(error)throw error;cloudAttachments.delete(id);
+    }
+    const photos=[...missingPhotos()].map(h=>[ATTACHMENT_PREFIX+h,async d=>fillPhotos(new Map([[h,d]]))]);
+    const docs=library?cloudPdfs.filter(p=>p&&!p.dataUrl&&!local.has(pdfSyncKey(p))&&!gone[pdfSyncKey(p)]).map(p=>[ATTACHMENT_PREFIX+pdfSyncKey(p),d=>within(library.importAll([{...p,dataUrl:d}]))]):[];
+    const receive=[...photos,...docs];
+    if(receive.some(([id])=>!cloudAttachments.has(id)))await listCloudAttachments();
+    let waiting=0;
+    for(const [i,[id,store]] of receive.entries()){
+      if(!active())return;if(!cloudAttachments.has(id)){waiting++;continue;}
+      note('a receber anexo '+(i+1)+' de '+receive.length);
+      const {data,error}=await supabaseClient.from(PROPOSAL_TABLE).select('dados').eq('user_id',uid).eq('id',id).maybeSingle();if(error)throw error;
+      if(data&&data.dados&&data.dados.conteudo)await store(data.dados.conteudo);else waiting++;
+    }
+    if(failed)throw failed;
+    note(waiting?waiting+' anexo(s) ainda por chegar do outro dispositivo':'');
+  }catch(e){attachmentRetryAt=Date.now()+CLOUD_RETRY_MS;console.error('Anexos não sincronizados:',e);note('os textos estão sincronizados, mas há anexos por enviar ou receber ('+(e.message||'sem ligação')+')');}
+  finally{attachmentSyncRunning=false;}
 }
 async function writeCloudSnapshot(){
   for(let attempt=0;attempt<5;attempt++){
@@ -879,15 +995,11 @@ async function writeCloudSnapshot(){
     }
     cloudDirty=false;
     try{
-      const snapshot=JSON.parse(JSON.stringify(currentBackup()));
-      if(window.restradasManualLibrary){
-        try{snapshot.manualPdfs=await window.restradasManualLibrary.exportAll();}
-        catch(e){
-          // Um PDF ilegível neste dispositivo não pode impedir a sincronização nem apagar os PDFs da nuvem.
-          console.error('PDFs não lidos neste dispositivo:',e);
-          const row=head?await readCloudRow("dados"):null;snapshot.manualPdfs=(row&&row.dados&&row.dados.manualPdfs)||[];
-        }
-      }
+      if(!cloudAttachments)await listCloudAttachments();
+      await migrateInlineAttachments();
+      const manualPdfs=await pdfIndex(),snapshot={...currentBackup(),manualPdfs};
+      PHOTO_KINDS.forEach(k=>{snapshot[k]=snapshot[k].map(r=>Array.isArray(r.photos)?{...r,photos:r.photos.map(photoRef)}:r);});
+      cloudStatus('A enviar os textos para a nuvem…');
       const snapshotAt=new Date().toISOString(),values={dados:snapshot,updated_at:snapshotAt};
       cloudLastAppliedAt=snapshotAt;
       const table=supabaseClient.from(CLOUD_TABLE);
@@ -896,7 +1008,7 @@ async function writeCloudSnapshot(){
         ?await table.update(values).eq("user_id",cloudUser.id).eq("updated_at",head.updated_at).select("updated_at")
         :await table.insert({user_id:cloudUser.id,...values}).select("updated_at");
       if(error)throw error;
-      if(data&&data.length){cloudLastAppliedAt=data[0].updated_at;cloudSynced();return true;}
+      if(data&&data.length){cloudLastAppliedAt=data[0].updated_at;cloudPdfs=manualPdfs;cloudInline=inlinePhotos(snapshot);cloudSynced();return true;}
       cloudDirty=true;cloudLastAppliedAt=null;
     }catch(e){cloudDirty=true;cloudLastAppliedAt=null;throw e;}
   }
@@ -959,7 +1071,7 @@ async function connectCloudSession(user){
       if(outdated){cloudStatus("A enviar para a nuvem as alterações feitas neste dispositivo…");queueCloudSave();}
       else{cloudDirty=false;cloudSynced();}
     }else{
-      const pdfs=window.restradasManualLibrary?await window.restradasManualLibrary.exportAll():[];
+      let pdfs=[];if(window.restradasManualLibrary)try{pdfs=await within(window.restradasManualLibrary.list());}catch(e){console.error(e);}
       const localHasData=pdfs.length>0||calendarEvents.length>0||Object.values(SYNC_KINDS).some(d=>d.get().length>0);
       if(localHasData&&!confirm("Ainda não existem dados na nuvem. Queres copiar para o Supabase os dados que estão guardados neste dispositivo?")){
         cloudDeclined=true;cloudStatus("Ligado, mas sem sincronizar: os dados continuam só neste dispositivo. Recarrega a página para voltar a escolher.");return;
@@ -1009,7 +1121,7 @@ async function runProposalSync(){
   const uid=cloudUser&&cloudUser.id;if(!uid)return;
   try{
     const table=()=>supabaseClient.from(PROPOSAL_TABLE);
-    const {data,error}=await table().select('id,eliminado').eq('user_id',uid);if(error)throw error;
+    const {data,error}=await table().select('id,eliminado').eq('user_id',uid).not('id','like',ATTACHMENT_PREFIX+'%');if(error)throw error;
     const remote=new Map((data||[]).map(r=>[String(r.id),!!r.eliminado])),local=await getProposalPdfs(),localIds=new Set(local.map(p=>String(p.id))),gone=deletedRecords.proposals||{};
     const put=async row=>{const {error}=await table().upsert({user_id:uid,updated_at:new Date().toISOString(),...row},{onConflict:'user_id,id'});if(error)throw error;};
     for(const p of local){const id=String(p.id);if(remote.get(id)===true)await deleteProposalPdf(p.id);else if(!remote.has(id))await put({id,dados:await packProposal(p),eliminado:false});}
@@ -1617,10 +1729,13 @@ function setupRecordForm(kind){
 // Fotografias em tarefas, manutenções e calibrações/ensaios
 const recordPhotoState={task:[],maintenance:[],calibration:[]};
 function setRecordPhotos(kind,photos){recordPhotoState[kind]=(Array.isArray(photos)?photos:[]).slice(0,4);const input=$(kind+'Photos');if(input)input.value='';renderRecordPhotoPreview(kind)}
+// Anexo que está na nuvem ou noutro dispositivo e ainda não chegou a este.
+function attachmentMissing(p){return !!(p&&p.__ref&&!photoContent(p))}
+function missingAttachmentNote(p){const n=document.createElement('span');n.className='sub';n.textContent='📎 '+(p.name||'Anexo')+' — ainda não chegou a este dispositivo';return n}
 function attachmentData(src){return src&&typeof src==='object'&&src.__attachment?src.data:src}
 function attachmentName(src,index=0){return src&&typeof src==='object'&&src.__attachment&&src.name?src.name:'Documento PDF '+(index+1)+'.pdf'}
 function isPdfData(src){const data=attachmentData(src);return typeof data==='string'&&data.startsWith('data:application/pdf')}
-function renderAttachmentPreview(box,src,label,onRemove,index=0){const wrap=document.createElement('div');wrap.className='photo-wrap';if(isPdfData(src)){const name=document.createElement('span');name.textContent='📄 '+attachmentName(src,index);name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere;max-width:220px';const a=document.createElement('a');a.href='#';a.textContent='Abrir PDF';a.title='Abrir '+attachmentName(src,index);a.className='secondary';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};wrap.append(name,a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt=label;wrap.append(img)}if(onRemove){const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Remover';del.onclick=onRemove;wrap.append(del)}box.append(wrap)}
+function renderAttachmentPreview(box,src,label,onRemove,index=0){const wrap=document.createElement('div');wrap.className='photo-wrap';if(attachmentMissing(src))wrap.append(missingAttachmentNote(src));else if(isPdfData(src)){const name=document.createElement('span');name.textContent='📄 '+attachmentName(src,index);name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere;max-width:220px';const a=document.createElement('a');a.href='#';a.textContent='Abrir PDF';a.title='Abrir '+attachmentName(src,index);a.className='secondary';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};wrap.append(name,a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt=label;wrap.append(img)}if(onRemove){const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Remover';del.onclick=onRemove;wrap.append(del)}box.append(wrap)}
 function renderRecordPhotoPreview(kind){const box=$(kind+'PhotoPreview');if(!box)return;box.innerHTML='';(recordPhotoState[kind]||[]).forEach((src,i)=>renderAttachmentPreview(box,src,'Anexo existente '+(i+1),()=>{recordPhotoState[kind].splice(i,1);renderRecordPhotoPreview(kind)},i));const files=Array.from($(kind+'Photos')?.files||[]);files.slice(0,Math.max(0,4-recordPhotoState[kind].length)).forEach(file=>{if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){const row=document.createElement('div');row.className='photo-wrap';const name=document.createElement('span');name.textContent='📄 '+file.name;name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere';const open=document.createElement('span');open.textContent='PDF pronto a guardar';open.className='sub';row.append(name,open);box.append(row)}else{const img=document.createElement('img');img.className='photo-thumb';img.alt='Nova fotografia';img.src=URL.createObjectURL(file);box.append(img)}})}
 async function fileToDataUrl(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file)})}
 async function processAttachment(file){if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){if(file.size>8*1024*1024)throw new Error('Cada PDF deve ter no máximo 8 MB.');return {__attachment:true,type:'application/pdf',name:file.name,data:await fileToDataUrl(file)}}if(file.type.startsWith('image/'))return await compressBreakdownPhoto(file);throw new Error('Só são permitidas imagens ou ficheiros PDF.')}
@@ -1636,7 +1751,7 @@ async function shareOrderWithAttachments(t,mode){const message=buildOrderMessage
  if(mode==='whatsapp')window.open('https://wa.me/?text='+encodeURIComponent(message+suffix),'_blank','noopener,noreferrer');else window.location.href='mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message+suffix);
  if(files.length)alert('Os anexos da encomenda foram descarregados. O WhatsApp/email não permite anexá-los automaticamente através deste link; seleciona os ficheiros descarregados antes de enviar.');
 }
-function appendRecordPhotos(container,photos,label){if(!Array.isArray(photos)||!photos.length)return;const box=document.createElement('div');box.className='photo-preview';photos.forEach((src,i)=>{if(isPdfData(src)){const item=document.createElement('div');item.className='photo-wrap';const name=document.createElement('span');name.textContent='📄 '+attachmentName(src,i);name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere;max-width:240px';const a=document.createElement('a');a.href='#';a.textContent='Abrir PDF';a.title='Abrir '+attachmentName(src,i);a.className='secondary';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};item.append(name,a);box.append(item)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt=label+' '+(i+1);img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title=label}};box.append(img)}});container.append(box)}
+function appendRecordPhotos(container,photos,label){if(!Array.isArray(photos)||!photos.length)return;const box=document.createElement('div');box.className='photo-preview';photos.forEach((src,i)=>{if(attachmentMissing(src)){box.append(missingAttachmentNote(src));return}if(isPdfData(src)){const item=document.createElement('div');item.className='photo-wrap';const name=document.createElement('span');name.textContent='📄 '+attachmentName(src,i);name.style.cssText='font-size:12px;font-weight:650;overflow-wrap:anywhere;max-width:240px';const a=document.createElement('a');a.href='#';a.textContent='Abrir PDF';a.title='Abrir '+attachmentName(src,i);a.className='secondary';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};item.append(name,a);box.append(item)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt=label+' '+(i+1);img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title=label}};box.append(img)}});container.append(box)}
 ['task','maintenance','calibration'].forEach(kind=>{const input=$(kind+'Photos');if(input)input.addEventListener('change',()=>{const count=recordPhotoState[kind].length+(input.files?.length||0);if(count>4){alert('Podes associar até 4 ficheiros (imagens/PDFs) por registo.');input.value=''}renderRecordPhotoPreview(kind)});});
 // Interceptar o envio para comprimir e guardar também as fotografias, sem alterar os restantes campos.
 $('taskForm').addEventListener('submit',async e=>{e.preventDefault();e.stopImmediatePropagation();const btn=$('saveBtn');btn.disabled=true;btn.textContent='A preparar imagens…';const wasEditing=!!editingId;try{const title=$('taskTitle').value.trim();if(!title)return;const kind=$('taskKind').value,supplier=$('taskSupplier').value.trim();if(kind==='Encomenda a fornecedor'&&!supplier){$('taskSupplier').reportValidity();return}const photos=await readRecordPhotos('task');const data={title,area:$('taskArea').value,kind,supplier:kind==='Encomenda a fornecedor'?supplier:'',priority:$('taskPriority').value,due:$('taskDate').value,orderDate:kind==='Encomenda a fornecedor'?$('taskOrderDate').value:'',owner:$('taskOwner').value.trim(),notes:$('taskNotes').value.trim(),photos,updatedAt:Date.now()};if(editingId){const t=tasks.find(x=>x.id===editingId);if(!t)throw new Error('Não foi possível localizar a tarefa que estás a editar. Atualiza a página e tenta novamente.');Object.assign(t,data)}else tasks.push({...data,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),done:false,created:Date.now()});persist();resetForm()}catch(err){alert(err.message||'Não foi possível guardar as imagens. Experimenta imagens mais pequenas.')}finally{btn.disabled=false;btn.textContent=editingId?'Guardar alterações':'Adicionar tarefa'}},true);
@@ -1646,7 +1761,7 @@ $('taskForm').addEventListener('submit',async e=>{e.preventDefault();e.stopImmed
 const BREAKDOWN_KEY='restradasAvariasV1';
 let breakdownRecords=[], breakdownFilter='Todas', breakdownArchiveMode=false, editingBreakdownId=null;
 let breakdownExistingPhotos=[];
-function renderBreakdownPhotoPreview(){const box=$('breakdownPhotoPreview');if(!box)return;box.innerHTML='';breakdownExistingPhotos.forEach((src,i)=>{if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.padding='12px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};box.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia da avaria';box.append(img)}});const files=$('breakdownPhotos').files;for(let i=0;i<files.length&&breakdownExistingPhotos.length+i<4;i++){if(files[i].type==='application/pdf'||files[i].name.toLowerCase().endsWith('.pdf')){const d=document.createElement('div');d.textContent='📄 '+files[i].name;d.style.padding='12px';box.append(d)}else{const img=document.createElement('img');img.className='photo-thumb';img.alt='Nova fotografia';img.src=URL.createObjectURL(files[i]);box.append(img)}}}
+function renderBreakdownPhotoPreview(){const box=$('breakdownPhotoPreview');if(!box)return;box.innerHTML='';breakdownExistingPhotos.forEach((src,i)=>{if(attachmentMissing(src)){box.append(missingAttachmentNote(src));return}if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.padding='12px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};box.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia da avaria';box.append(img)}});const files=$('breakdownPhotos').files;for(let i=0;i<files.length&&breakdownExistingPhotos.length+i<4;i++){if(files[i].type==='application/pdf'||files[i].name.toLowerCase().endsWith('.pdf')){const d=document.createElement('div');d.textContent='📄 '+files[i].name;d.style.padding='12px';box.append(d)}else{const img=document.createElement('img');img.className='photo-thumb';img.alt='Nova fotografia';img.src=URL.createObjectURL(files[i]);box.append(img)}}}
 function compressBreakdownPhoto(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error('Não foi possível abrir uma das imagens.'));img.onload=()=>{const max=1280,scale=Math.min(1,max/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',0.68))};img.src=reader.result};reader.readAsDataURL(file)})}
 
 function loadBreakdowns(){try{breakdownRecords=JSON.parse(localStorage.getItem(BREAKDOWN_KEY)||'[]');if(!Array.isArray(breakdownRecords))breakdownRecords=[]}catch(e){breakdownRecords=[]}}
@@ -1670,7 +1785,7 @@ function renderBreakdowns(){
  rows.forEach(r=>{const el=document.createElement('article');el.className='task record';const content=document.createElement('div');const top=document.createElement('div');top.className='tasktop';const title=document.createElement('div');title.className='tasktitle';title.textContent=r.title+' — '+r.equipment;const del=document.createElement('button');del.className='iconbtn';del.textContent='×';del.title='Apagar avaria';del.onclick=()=>{if(confirm('Queres apagar este registo de avaria?')){breakdownRecords=breakdownRecords.filter(x=>x.id!==r.id);persistBreakdowns()}};top.append(title,del);content.append(top);
  const chips=document.createElement('div');chips.className='chips';const area=document.createElement('span');area.className='chip '+(r.area==='Pedreira'?'area-pedreira':r.area==='Betão'?'area-betao':'area-outro');area.textContent=r.area==='Betão'?'Central de Betão':r.area;chips.append(area);
  [[r.status,r.status==='Resolvida'?'':'medium'],['Gravidade '+r.severity,(r.severity==='Crítica'||r.severity==='Alta')?'high':r.severity==='Média'?'medium':''],['Data · '+dateLabel(r.date),''],['Equipamento parado · '+r.stopped,r.stopped==='Sim'?'high':''],['Paragem · '+(Number(r.hours)||0)+' h','']].forEach(([v,c])=>{const chip=document.createElement('span');chip.className='chip '+c;chip.textContent=v;chips.append(chip)});content.append(chips);
- if(r.externalRepair){const repair=document.createElement('div');repair.className='tasknotes';const pending=!r.repairCompletionDate;repair.style.cssText='margin-top:10px;padding:10px 12px;border-left:4px solid '+(pending?'#d97706':'#16804a')+';background:'+(pending?'#fff7e8':'#edf8f1')+';border-radius:8px';repair.textContent='🔧 Reparação externa · '+(pending?'PENDENTE':'CONCLUÍDA')+' | Empresa: '+(r.repairCompany||'—')+' | Pedido: '+(r.repairRequestDate?dateLabel(r.repairRequestDate):'—')+' | Conclusão: '+(r.repairCompletionDate?dateLabel(r.repairCompletionDate):'Por concluir');content.append(repair)}if(r.notes){const notes=document.createElement('div');notes.className='tasknotes';notes.textContent=r.notes;content.append(notes)}if(Array.isArray(r.photos)&&r.photos.length){const photos=document.createElement('div');photos.className='photo-preview';r.photos.forEach((src,i)=>{if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.cssText='display:inline-block;padding:10px 14px;margin:4px;border:1px solid #d7e1dc;border-radius:8px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};photos.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia '+(i+1)+' da avaria';img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title='Fotografia da avaria'}};photos.append(img)}});content.append(photos)}const actions=document.createElement('div');actions.className='taskactions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>{editingBreakdownId=r.id;$('breakdownId').value=r.id;$('breakdownTitle').value=r.title;$('breakdownArea').value=r.area;$('breakdownEquipment').value=r.equipment;$('breakdownDate').value=r.date;$('breakdownSeverity').value=r.severity;$('breakdownStatus').value=r.status;$('breakdownStopped').value=r.stopped;$('breakdownHours').value=r.hours;$('breakdownExternalRepair').value=r.externalRepair?'Sim':'Não';$('breakdownRepairCompany').value=r.repairCompany||'';$('breakdownRepairRequestDate').value=r.repairRequestDate||'';$('breakdownRepairCompletionDate').value=r.repairCompletionDate||'';updateBreakdownRepairFields();$('breakdownNotes').value=r.notes||'';breakdownExistingPhotos=Array.isArray(r.photos)?r.photos.slice(0,4):[];$('breakdownPhotos').value='';renderBreakdownPhotoPreview();$('breakdownSave').textContent='Guardar alterações';$('breakdownForm').classList.remove('hidden');$('toggleBreakdownForm').textContent='Ocultar formulário';$('toggleBreakdownForm').setAttribute('aria-expanded','true');$('breakdownCancel').classList.remove('hidden');$('breakdownPanel').scrollIntoView({behavior:'smooth',block:'start'})};const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=r.status==='Resolvida'?'Reabrir':'Marcar resolvida';toggle.onclick=()=>{r.status=r.status==='Resolvida'?'Por resolver':'Resolvida';persistBreakdowns()};actions.append(edit,toggle);content.append(actions);el.append(content);list.append(el)});
+ if(r.externalRepair){const repair=document.createElement('div');repair.className='tasknotes';const pending=!r.repairCompletionDate;repair.style.cssText='margin-top:10px;padding:10px 12px;border-left:4px solid '+(pending?'#d97706':'#16804a')+';background:'+(pending?'#fff7e8':'#edf8f1')+';border-radius:8px';repair.textContent='🔧 Reparação externa · '+(pending?'PENDENTE':'CONCLUÍDA')+' | Empresa: '+(r.repairCompany||'—')+' | Pedido: '+(r.repairRequestDate?dateLabel(r.repairRequestDate):'—')+' | Conclusão: '+(r.repairCompletionDate?dateLabel(r.repairCompletionDate):'Por concluir');content.append(repair)}if(r.notes){const notes=document.createElement('div');notes.className='tasknotes';notes.textContent=r.notes;content.append(notes)}if(Array.isArray(r.photos)&&r.photos.length){const photos=document.createElement('div');photos.className='photo-preview';r.photos.forEach((src,i)=>{if(attachmentMissing(src)){photos.append(missingAttachmentNote(src));return}if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.cssText='display:inline-block;padding:10px 14px;margin:4px;border:1px solid #d7e1dc;border-radius:8px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};photos.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia '+(i+1)+' da avaria';img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title='Fotografia da avaria'}};photos.append(img)}});content.append(photos)}const actions=document.createElement('div');actions.className='taskactions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>{editingBreakdownId=r.id;$('breakdownId').value=r.id;$('breakdownTitle').value=r.title;$('breakdownArea').value=r.area;$('breakdownEquipment').value=r.equipment;$('breakdownDate').value=r.date;$('breakdownSeverity').value=r.severity;$('breakdownStatus').value=r.status;$('breakdownStopped').value=r.stopped;$('breakdownHours').value=r.hours;$('breakdownExternalRepair').value=r.externalRepair?'Sim':'Não';$('breakdownRepairCompany').value=r.repairCompany||'';$('breakdownRepairRequestDate').value=r.repairRequestDate||'';$('breakdownRepairCompletionDate').value=r.repairCompletionDate||'';updateBreakdownRepairFields();$('breakdownNotes').value=r.notes||'';breakdownExistingPhotos=Array.isArray(r.photos)?r.photos.slice(0,4):[];$('breakdownPhotos').value='';renderBreakdownPhotoPreview();$('breakdownSave').textContent='Guardar alterações';$('breakdownForm').classList.remove('hidden');$('toggleBreakdownForm').textContent='Ocultar formulário';$('toggleBreakdownForm').setAttribute('aria-expanded','true');$('breakdownCancel').classList.remove('hidden');$('breakdownPanel').scrollIntoView({behavior:'smooth',block:'start'})};const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=r.status==='Resolvida'?'Reabrir':'Marcar resolvida';toggle.onclick=()=>{r.status=r.status==='Resolvida'?'Por resolver':'Resolvida';persistBreakdowns()};actions.append(edit,toggle);content.append(actions);el.append(content);list.append(el)});
 }
 $('toggleBreakdownForm').onclick=function(e){
   e.preventDefault();
@@ -1743,7 +1858,7 @@ $('cloudSyncNow').onclick=async()=>{
   try{await resumeCloud();}finally{btn.disabled=false;}
 };
 $('cloudLogout').onclick=async()=>{
-  await supabaseClient.auth.signOut();stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;
+  await supabaseClient.auth.signOut();stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;resetCloudAttachments();
   showCloudSession(false);
   cloudStatus('Sessão terminada. Os dados locais continuam guardados neste dispositivo.');
 };
@@ -1759,7 +1874,7 @@ load();loadCalendarEvents();render();renderRecords('maintenance');renderRecords(
 })();
 supabaseClient.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_OUT'){
-    stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;showCloudSession(false);
+    stopCloudRealtime();cloudUser=null;cloudReady=false;cloudLastAppliedAt=null;resetCloudAttachments();showCloudSession(false);
     cloudStatus('A sessão terminou neste dispositivo. Volta a iniciar sessão para sincronizar; o que escreveres fica guardado aqui e segue depois.');
   }
 });
@@ -3067,9 +3182,10 @@ if(typeof studyRenderManualSourceOptions==='function')studyRenderManualSourceOpt
   }
   await render();
  }
- // Há PDFs aqui que a nuvem não tem, ou na nuvem que aqui já foram eliminados?
- async function hasNewerThan(items){await dbReady;const remote=new Set((items||[]).map(pdfKey)),local=new Set((await allPdfs()).map(pdfKey));return [...local].some(k=>!remote.has(k))||[...remote].some(k=>!local.has(k));}
- window.restradasManualLibrary={exportAll:async()=>{await dbReady;return exportAll()},importAll,hasNewerThan};
+ // Só os dados de cada PDF; o conteúdo é lido um a um com read().
+ async function listPdfs(){await dbReady;return (await allPdfs()).filter(p=>p.blob).map(p=>({syncId:pdfKey(p),name:p.name,size:p.size,created:p.created,folder:p.folder||'Geral'}))}
+ async function readPdf(key){await dbReady;const pdf=(await allPdfs()).find(p=>p.blob&&pdfKey(p)===key);return pdf?toDataUrl(pdf.blob):null}
+ window.restradasManualLibrary={exportAll:async()=>{await dbReady;return exportAll()},importAll,list:listPdfs,read:readPdf};
  document.addEventListener('restradas:manuals-changed',()=>{if(typeof queueCloudSave==='function')queueCloudSave()});
  function formatSize(n){return n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/1024).toFixed(1)+' MB'}
  function downloadPdf(pdf){const url=URL.createObjectURL(pdf.blob);const a=document.createElement('a');a.href=url;a.download=pdf.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
