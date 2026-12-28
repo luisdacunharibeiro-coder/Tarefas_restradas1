@@ -82,6 +82,11 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
   #concreteCompositionScroller tbody td{display:table-cell!important;position:static!important;left:auto!important;width:auto!important;max-width:none!important;white-space:nowrap!important;padding:8px!important;border-bottom:1px solid var(--line)!important;background:#fff!important}
   #concreteCompositionScroller tbody td:nth-child(3){white-space:normal!important;min-width:300px!important}
 }
+/* Na tabela da proposta, o nome do betão fica sempre à vista ao deslizar para o lado. */
+#proposalTable th:nth-child(2),#proposalTable td:nth-child(2){position:sticky;left:0;z-index:1;background:#fff;width:190px;min-width:190px;overflow-wrap:anywhere;box-shadow:1px 0 0 #e0e7e3}
+#proposalTable thead th:nth-child(2){background:#eef4f0;z-index:2}
+#proposalTable tr.chosen td{background:#f1f8f4}
+@media(max-width:700px){#proposalTable th:nth-child(2),#proposalTable td:nth-child(2){width:120px;min-width:120px}}
 @media(max-width:700px){#proposalInlinePreview iframe{height:68vh!important;min-height:420px!important}}
 
 /* Biblioteca e preços: listas compactas sem cartões */
@@ -552,8 +557,16 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div class="full"><label for="proposalNotes">Observações comerciais</label><input id="proposalNotes" placeholder="Validade, condições de entrega…"></div>
       </div>
       <p class="sub">Seleciona as composições e indica as quantidades em m³. O PDF seguirá um formato semelhante às propostas comerciais da Restradas e será guardado no arquivo de propostas desta aplicação.</p>
+      <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;padding:10px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:#f8fbf9">
+        <div style="flex:1;min-width:130px"><label for="proposalBulkMargin">Margem (%)</label><input id="proposalBulkMargin" type="number" min="0" step="0.1" placeholder="Manter"></div>
+        <div style="flex:1;min-width:130px"><label for="proposalBulkTransport">Transporte (€/m³)</label><input id="proposalBulkTransport" type="number" min="0" step="0.01" placeholder="Manter"></div>
+        <button type="button" class="secondary" id="proposalApplyBulk">Aplicar aos betões selecionados</button>
+        <button type="button" class="secondary" id="proposalResetPrices">Repor preços base</button>
+        <div class="sub" style="flex:1 1 100%">Estas alterações valem só para a proposta: a lista de composições não muda. O custo, a margem, o transporte e a comparação não aparecem no PDF do cliente.</div>
+      </div>
+      <div id="proposalPriceSummary" class="sub" aria-live="polite" style="margin:8px 0"></div>
       <div style="overflow:auto;max-height:500px;border:1px solid var(--line);border-radius:12px">
-        <table style="width:100%;border-collapse:collapse;font-size:12px;min-width:620px"><thead style="background:#eef4f0;position:sticky;top:0"><tr><th style="padding:9px">Selecionar</th><th style="padding:9px;text-align:left">Código / designação</th><th style="padding:9px;text-align:right">Preço €/m³</th><th style="padding:9px;text-align:right">Quantidade m³</th></tr></thead><tbody id="proposalRows"></tbody></table>
+        <table id="proposalTable" style="width:100%;border-collapse:collapse;font-size:12px;min-width:840px"><thead style="background:#eef4f0;position:sticky;top:0;z-index:5"><tr><th style="padding:9px">Selecionar</th><th style="padding:9px;text-align:left">Código / designação</th><th style="padding:9px;text-align:right">Custo produção</th><th style="padding:9px 4px;text-align:right">Margem (%)</th><th style="padding:9px 4px;text-align:right">Transporte (€/m³)</th><th style="padding:9px;text-align:right">Preço base €/m³</th><th style="padding:9px;text-align:right">Preço proposta €/m³</th><th style="padding:9px;text-align:right">Diferença</th><th style="padding:9px;text-align:right">Quantidade m³</th></tr></thead><tbody id="proposalRows"></tbody></table>
       </div>
       <button class="primary" type="button" id="generateProposal">Gerar e guardar proposta PDF</button>
       <section class="panel" style="margin-top:16px">
@@ -613,7 +626,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v49';
+const APP_VERSION='v50';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -2387,16 +2400,95 @@ async function exportCompositionSheet(c,mode='download',includeDetailedCost=fals
  }catch(e){if(e?.name!=='AbortError'){console.error('Erro ao gerar ficha de composição PDF:',e);alert('Não foi possível gerar/partilhar o PDF: '+(e.message||e));}}
  finally{host.remove()}
 }
-function renderProposalRows(){
- const tbody=$('proposalRows');if(!tbody)return;tbody.innerHTML='';
- concreteCompositions.forEach((c,i)=>{
-  const tr=document.createElement('tr');tr.style.borderTop='1px solid #e0e7e3';
-  const td1=document.createElement('td');td1.style.cssText='padding:8px;text-align:center';const chk=document.createElement('input');chk.type='checkbox';chk.dataset.proposalCode=String(c.code);chk.setAttribute('aria-label','Incluir '+(c.code||c.name));td1.append(chk);
-  const td2=document.createElement('td');td2.style.cssText='padding:8px';td2.innerHTML=`<strong>${safeText(c.code||'')}</strong><div>${safeText(c.name||'')}</div>`;
-  const td3=document.createElement('td');td3.style.cssText='padding:8px;text-align:right;white-space:nowrap';td3.textContent=euro(concreteSalePrice(c));
-  const td4=document.createElement('td');td4.style.cssText='padding:8px;width:130px';const qty=document.createElement('input');qty.type='number';qty.min='0';qty.step='0.1';qty.value='1';qty.style.padding='7px';qty.dataset.qtyCode=String(c.code);qty.setAttribute('aria-label','Quantidade m³ para '+(c.code||c.name));td4.append(qty);
-  tr.append(td1,td2,td3,td4);tbody.append(tr);
+// Escolhas da proposta em curso. A margem e o transporte alterados aqui não mudam a lista de composições;
+// null significa "usar o valor da lista". Ficam fora da tabela para sobreviverem quando ela é redesenhada (ex.: sincronização).
+const proposalDraft=new Map();
+function proposalEntries(){
+ const seen=new Map();
+ return concreteCompositions.map(c=>{
+  const code=String(c.code),n=seen.get(code)||0;seen.set(code,n+1);
+  const key=n?code+'#'+n:code;
+  if(!proposalDraft.has(key))proposalDraft.set(key,{on:false,qty:'1',margin:null,transport:null});
+  return {c,key,d:proposalDraft.get(key)};
  });
+}
+function proposalPricing({c,d}){
+ const cents=v=>Math.round((v+Number.EPSILON)*100)/100;
+ const cost=concreteRawCost(c).total,baseMargin=Number(c.margin??usualValue('margin'))||0,baseTransport=Number(c.transport??usualValue('transport'))||0;
+ const margin=d.margin??baseMargin,transport=d.transport??baseTransport;
+ const base=concreteSalePrice(c),price=cost*(1+margin/100)+transport;
+ return {cost,baseMargin,baseTransport,margin,transport,base,price,diff:cents(cents(price)-cents(base))};
+}
+function proposalDiffText(diff,base){
+ if(!diff)return 'Sem alteração';
+ const pct=base?` (${diff>0?'+':'−'}${num(Math.abs(diff)/base*100,1)}%)`:'';
+ return `${diff>0?'▲ +':'▼ −'}${euro(Math.abs(diff))}${pct}`;
+}
+function proposalDiffColor(diff){return diff>0?'#1c6b45':diff<0?'#a32626':'#6b756f';}
+function renderProposalSummary(){
+ const box=$('proposalPriceSummary');if(!box)return;
+ const chosen=proposalEntries().filter(e=>e.d.on);
+ if(!chosen.length){box.textContent='Ainda não há betões selecionados.';return;}
+ let base=0,price=0;chosen.forEach(e=>{const p=proposalPricing(e),q=Math.max(0,Number(e.d.qty)||0);base+=p.base*q;price+=p.price*q;});
+ const diff=Math.round((price-base)*100)/100;
+ box.innerHTML=`<strong>${chosen.length} betão(ões) selecionado(s)</strong> · Total a preço base: ${euro(base)} · Total na proposta: <strong>${euro(price)}</strong> · <strong style="color:${proposalDiffColor(diff)}">${proposalDiffText(diff,base)}</strong> <span>(sem bombagem)</span>`;
+}
+function renderProposalRows(){
+ const tbody=$('proposalRows');if(!tbody)return;
+ const focused=tbody.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
+ tbody.innerHTML='';
+ proposalEntries().forEach(entry=>{
+  const {c,d}=entry,label=c.code||c.name;
+  const tr=document.createElement('tr');tr.style.borderTop='1px solid #e0e7e3';
+  const cell=css=>{const td=document.createElement('td');td.style.cssText=css;tr.append(td);return td;};
+  const money='padding:8px;text-align:right;white-space:nowrap';
+  const chk=document.createElement('input');chk.type='checkbox';chk.checked=d.on;chk.setAttribute('aria-label','Incluir '+label);
+  chk.addEventListener('change',()=>{d.on=chk.checked;refresh();renderProposalSummary();});
+  cell('padding:8px;text-align:center').append(chk);
+  cell('padding:8px').innerHTML=`<strong>${safeText(c.code||'')}</strong><div>${safeText(c.name||'')}</div>`;
+  const costCell=cell(money);
+  const priceInput=(field,step,name)=>{
+   const input=document.createElement('input');input.type='number';input.min='0';input.step=step;input.setAttribute('aria-label',name+' na proposta para '+label);
+   input.style.cssText='width:66px;max-width:100%;box-sizing:border-box;padding:6px 4px;text-align:right;font-size:12px';
+   input.value=proposalPricing(entry)[field];
+   // Campo vazio: volta ao valor da lista de composições.
+   input.addEventListener('input',()=>{d[field]=input.value.trim()===''?null:Math.max(0,Number(input.value)||0);refresh();renderProposalSummary();});
+   input.addEventListener('change',()=>{input.value=proposalPricing(entry)[field];});
+   cell('padding:4px;text-align:right').append(input);return input;
+  };
+  const marginInput=priceInput('margin','0.1','Margem'),transportInput=priceInput('transport','0.01','Transporte');
+  const baseCell=cell(money),priceCell=cell(money+';font-weight:750;color:#173b32'),diffCell=cell(money+';font-weight:700');
+  const qty=document.createElement('input');qty.type='number';qty.min='0';qty.step='0.1';qty.value=d.qty;qty.style.padding='7px';qty.setAttribute('aria-label','Quantidade m³ para '+label);
+  qty.addEventListener('input',()=>{d.qty=qty.value;renderProposalSummary();});
+  cell('padding:8px;width:110px').append(qty);
+  const refresh=()=>{
+   const p=proposalPricing(entry);
+   tr.classList.toggle('chosen',d.on);
+   costCell.textContent=euro(p.cost);baseCell.textContent=euro(p.base);priceCell.textContent=euro(p.price);
+   baseCell.title=`Lista de composições: margem ${num(p.baseMargin,2)}% e transporte ${euro(p.baseTransport)}/m³`;
+   diffCell.textContent=p.diff?proposalDiffText(p.diff,p.base):'—';diffCell.style.color=proposalDiffColor(p.diff);
+   marginInput.style.background=p.margin!==p.baseMargin?'#fff3d6':'';transportInput.style.background=p.transport!==p.baseTransport?'#fff3d6':'';
+  };
+  refresh();tbody.append(tr);
+ });
+ if(focused)[...tbody.querySelectorAll('input')].find(x=>x.getAttribute('aria-label')===focused)?.focus({preventScroll:true});
+ renderProposalSummary();
+}
+function applyProposalBulk(){
+ const read=id=>{const el=$(id);if(el.validity.badInput)return NaN;return el.value.trim()===''?null:Number(el.value);};
+ const margin=read('proposalBulkMargin'),transport=read('proposalBulkTransport');
+ if(margin===null&&transport===null){alert('Indica a margem, o transporte ou os dois.');return;}
+ if([margin,transport].some(v=>v!==null&&!(Number.isFinite(v)&&v>=0))){alert('Indica uma margem e um transporte válidos, iguais ou superiores a zero.');return;}
+ const chosen=proposalEntries().filter(e=>e.d.on);
+ if(!chosen.length){alert('Seleciona primeiro os betões na lista da proposta.');return;}
+ chosen.forEach(({d})=>{if(margin!==null)d.margin=margin;if(transport!==null)d.transport=transport;});
+ renderProposalRows();
+}
+function resetProposalPrices(){
+ if(!proposalEntries().some(({d})=>d.margin!==null||d.transport!==null))return;
+ if(!confirm('Repor em todos os betões da proposta a margem e o transporte da lista de composições?'))return;
+ proposalDraft.forEach(d=>{d.margin=null;d.transport=null;});
+ renderProposalRows();
 }
 const PROPOSAL_DB_NAME='RestradasProposalArchiveV1';
 let proposalDbPromise=null;
@@ -2433,7 +2525,7 @@ function proposalHtml(data){
  const qty=v=>Number(v||0).toLocaleString('pt-PT',{maximumFractionDigits:2});
  const logoSrc=document.querySelector('.brandline img')?.src||'';
  const logo=logoSrc?`<img class="logo" src="${logoSrc}" alt="Restradas">`:'';
- const items=selected.map(({c,qty:q},i)=>`<tr><td class="center">${safeText(c.item||c.code||String(i+1))}</td><td>${safeText(c.name||'')}</td><td class="right">${qty(q)}</td><td class="center">m³</td><td class="right">${euroPdf(concreteSalePrice(c))}</td>${showTotals?`<td class="right">${euroPdf(concreteSalePrice(c)*q)}</td>`:''}</tr>`).join('');
+ const items=selected.map(({c,qty:q,price},i)=>`<tr><td class="center">${safeText(c.item||c.code||String(i+1))}</td><td>${safeText(c.name||'')}</td><td class="right">${qty(q)}</td><td class="center">m³</td><td class="right">${euroPdf(price)}</td>${showTotals?`<td class="right">${euroPdf(price*q)}</td>`:''}</tr>`).join('');
  const pumpRow=pumpType!=='none'?`<tr><td class="center">—</td><td><strong>SERVIÇO DE BOMBAGEM</strong> — ${safeText(pumpType)}${pumpMode==='perM3'?' ('+euroPdf(pumpPrice)+'/m³)':' (preço fixo)'}</td><td class="right">${pumpMode==='perM3'?qty(volume):'1'}</td><td class="center">${pumpMode==='perM3'?'m³':'un'}</td><td class="right">${euroPdf(pumpMode==='perM3'?pumpPrice:pumpTotal)}</td>${showTotals?`<td class="right">${euroPdf(pumpTotal)}</td>`:''}</tr>`:'';
  const tableHead=`<thead><tr><th class="item">Item</th><th>Descrição</th><th class="quantity">Quant.</th><th class="unit">Un.</th><th class="price">P.U.</th>${showTotals?'<th class="price">Total</th>':''}</tr></thead>`;
  const conditions=`<section class="conditions"><h2>CONDIÇÕES DA PROPOSTA</h2>
@@ -2554,14 +2646,12 @@ async function shareProposal(item,mode){
  alert('A partilha com PDF anexado não está disponível neste navegador. O PDF foi descarregado; anexa-o à mensagem antes de enviar.');
 }
 async function generateConcreteProposal(){
- const selected=Array.from($('proposalRows').querySelectorAll('input[type=checkbox]:checked')).map(chk=>{
-  const c=concreteCompositions.find(x=>String(x.code)===chk.dataset.proposalCode);const qtyEl=Array.from($('proposalRows').querySelectorAll('input[data-qty-code]')).find(x=>x.dataset.qtyCode===chk.dataset.proposalCode);return c?{c,qty:Math.max(0,Number(qtyEl?.value)||0)}:null;
- }).filter(x=>x&&x.qty>0);
+ const selected=proposalEntries().filter(({d})=>d.on).map(e=>({c:e.c,qty:Math.max(0,Number(e.d.qty)||0),price:proposalPricing(e).price})).filter(x=>x.qty>0);
  if(!selected.length){alert('Seleciona pelo menos uma composição e indica uma quantidade superior a zero.');return}
  if(!window.html2pdf){alert('Não foi possível carregar o gerador de PDF. Verifica a ligação à internet e tenta novamente.');return}
  const client=$('proposalClient').value.trim()||'—',work=$('proposalWork').value.trim()||'—',address=$('proposalAddress').value.trim(),contact=$('proposalContact').value.trim(),tax=$('proposalTax').value.trim();
  const date=$('proposalDate').value||localToday(),ref=$('proposalRef').value.trim()||'BP.26.000_R00',responsible=$('proposalResponsible').value.trim(),notes=$('proposalNotes').value.trim();
- const volume=selected.reduce((sum,x)=>sum+x.qty,0),concreteTotal=selected.reduce((sum,x)=>sum+concreteSalePrice(x.c)*x.qty,0);
+ const volume=selected.reduce((sum,x)=>sum+x.qty,0),concreteTotal=selected.reduce((sum,x)=>sum+x.price*x.qty,0);
  const pumpType=$('proposalPumpType').value,pumpMode=$('proposalPumpMode').value,pumpPrice=Math.max(0,Number($('proposalPumpPrice').value)||0);
  const pumpTotal=pumpType==='none'?0:(pumpMode==='perM3'?pumpPrice*volume:pumpPrice),total=concreteTotal+pumpTotal;
  const showTotals=selected.some(({qty})=>Math.abs(qty-1)>0.000001);
@@ -3183,6 +3273,7 @@ $('concreteExportExcel').onclick=exportConcreteExcel;
 $('concreteAddNewComposition').addEventListener('click',()=>{setConcreteTab('simulator');renderSimulatorFields();$('simBaseComposition').value='';loadSimulatorBaseComposition();$('simBaseComposition').focus();});
 $('simCalculate').onclick=calcSimulator;$('simSave').onclick=saveSimulator;
 $('generateProposal').onclick=generateConcreteProposal;
+$('proposalApplyBulk').onclick=applyProposalBulk;$('proposalResetPrices').onclick=resetProposalPrices;
 if($('closeProposalPreview'))$('closeProposalPreview').onclick=()=>{const panel=$('proposalInlinePreview'),frame=$('proposalPreviewFrame');if(frame)frame.src='about:blank';if(panel)panel.style.display='none';if(activeProposalPreviewUrl){URL.revokeObjectURL(activeProposalPreviewUrl);activeProposalPreviewUrl=null}};
 $('refreshProposalArchive').onclick=renderProposalArchive;
 $('proposalDate').value=localToday();
