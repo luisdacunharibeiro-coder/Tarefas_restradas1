@@ -237,7 +237,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div><label for="maintenanceArea">Área</label><select id="maintenanceArea"><option>Pedreira</option><option>Betão</option><option>Geral</option></select></div>
         <div><label for="maintenanceEquipment">Equipamento</label><input id="maintenanceEquipment" maxlength="100" placeholder="Ex.: CAT 345"></div>
         <div><label for="maintenanceDate" id="maintenanceDateLabel">Data prevista de execução *</label><input id="maintenanceDate" type="date" required></div>
-        <div id="maintenanceNextWrap" class="hidden"><label for="maintenanceNext">Data prevista da próxima manutenção *</label><input id="maintenanceNext" type="date"></div>
+        <div id="maintenanceNextWrap" class="hidden"><label for="maintenanceNext">Data prevista da próxima manutenção (opcional)</label><input id="maintenanceNext" type="date"><div class="sub">Se ainda não souberes a data, deixa vazio. Sem data não há aviso.</div></div>
         <div><label for="maintenanceReminder">Avisar antes da próxima data</label><select id="maintenanceReminder"><option value="0">Sem aviso</option><option value="10">10 dias antes</option><option value="15">15 dias antes</option><option value="30">30 dias antes</option></select></div>
         <div><label for="maintenanceStatus">Estado</label><select id="maintenanceStatus"><option>Prevista</option><option>Em curso</option><option>Realizada</option><option>Adiada</option></select></div>
         <div><label for="maintenanceOwner">Responsável</label><input id="maintenanceOwner" maxlength="80"></div>
@@ -1420,11 +1420,11 @@ function renderRecords(kind){
   list.innerHTML='';
   if(!records.length){list.innerHTML='<div class="empty"><strong>Sem registos ainda</strong>Preenche o formulário acima para adicionar o primeiro registo.</div>';return}
   // Ordenar pela próxima data relevante, da mais próxima para a mais distante.
-  // Registos sem data ficam no fim. Nas manutenções usa-se a data prevista;
+  // Registos sem data ficam no fim, tal como as manutenções realizadas sem próxima data. Nas manutenções usa-se a data prevista;
   // nas calibrações/ensaios usa-se a próxima data prevista.
   records.sort((a,b)=>{
-    const dateA=isM?((a.status==='Realizada'&&a.next)?a.next:(a.date||'')):(a.next||'');
-    const dateB=isM?((b.status==='Realizada'&&b.next)?b.next:(b.date||'')):(b.next||'');
+    const dateA=isM?(a.status==='Realizada'?(a.next||''):(a.date||'')):(a.next||'');
+    const dateB=isM?(b.status==='Realizada'?(b.next||''):(b.date||'')):(b.next||'');
     if(!dateA && !dateB) return 0;
     if(!dateA) return 1;
     if(!dateB) return -1;
@@ -1486,15 +1486,14 @@ function updateMaintenanceDateLabel(){
   const status=$('maintenanceStatus')?.value||'Prevista';
   const label=$('maintenanceDateLabel');
   if(!label)return;
-  const nextWrap=$('maintenanceNextWrap'), nextInput=$('maintenanceNext');
+  const nextWrap=$('maintenanceNextWrap'), nextInput=$('maintenanceNext'); // A próxima data é sempre opcional.
   if(status==='Realizada'){
     label.textContent='Data de realização *';
     if(nextWrap)nextWrap.classList.remove('hidden');
-    if(nextInput)nextInput.required=true;
   }else{
     label.textContent=status==='Adiada'?'Nova data prevista de execução *':'Data prevista de execução *';
     if(nextWrap)nextWrap.classList.add('hidden');
-    if(nextInput){nextInput.required=false;nextInput.value='';}
+    if(nextInput)nextInput.value='';
   }
 }
 $('maintenanceStatus')?.addEventListener('change',updateMaintenanceDateLabel);
