@@ -626,7 +626,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v50';
+const APP_VERSION='v51';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -2490,6 +2490,15 @@ function resetProposalPrices(){
  proposalDraft.forEach(d=>{d.margin=null;d.transport=null;});
  renderProposalRows();
 }
+// Deixa o formulário como ao abrir o programa. Não toca no arquivo de PDFs, nos clientes nem nas composições.
+function clearProposalForm(){
+ ['proposalClient','proposalWork','proposalAddress','proposalContact','proposalTax','proposalRef','proposalResponsible','proposalPumpPrice','proposalNotes','proposalBulkMargin','proposalBulkTransport'].forEach(id=>{const el=$(id);el.value=el.defaultValue;delete el.dataset.auto;});
+ $('proposalPumpType').selectedIndex=0;$('proposalPumpMode').selectedIndex=0;
+ $('proposalDate').value=localToday();
+ proposalClientId='';
+ proposalDraft.clear();
+ renderProposalRows();
+}
 const PROPOSAL_DB_NAME='RestradasProposalArchiveV1';
 let proposalDbPromise=null;
 function openProposalDb(){
@@ -2680,11 +2689,13 @@ async function generateConcreteProposal(){
   if(!blob||blob.size<1000)throw new Error('O PDF gerado está vazio. Confirma se o conteúdo da proposta está visível e tenta novamente.');
   const record={id:(crypto.randomUUID?crypto.randomUUID():'proposal-'+Date.now()+'-'+Math.random().toString(36).slice(2)),ref,client,work,date,filename,blob,createdAt:Date.now()};
   await saveProposalPdf(record);
+  // Só depois de o PDF estar guardado; se algo falhar antes, fica tudo o que foi escrito.
+  clearProposalForm();
   syncProposals();
   renderHost.remove();
   await renderProposalArchive();
   showProposalPreview(record);
-  alert('Proposta gerada e guardada no arquivo desta aplicação. A pré-visualização fica disponível aqui; podes partilhar o PDF através dos botões Email ou WhatsApp no arquivo.');
+  alert('Proposta gerada e guardada no arquivo desta aplicação. O formulário ficou limpo para uma nova proposta. A pré-visualização fica disponível aqui; podes partilhar o PDF através dos botões Email ou WhatsApp no arquivo.');
  }catch(err){
   console.error('Erro ao gerar/guardar proposta PDF:',err);
   alert('Não foi possível gerar ou guardar o PDF. '+(err.message||'Verifica se o navegador permite armazenamento local e tenta novamente.'));
