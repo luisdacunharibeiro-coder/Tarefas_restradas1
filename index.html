@@ -119,8 +119,8 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
 #concretePlanningTab .planning-entry-wrap{margin:8px 0}
 
 
-/* Valores dos materiais: só escritos à mão, sem setas */
-:is(#concretePanel input[id^="ccqty_"],#concretePanel input[id^="ccLibQty_"],#concretePanel input[id^="ccOtherAdjuvant"][type="number"],#simMaterialFields input[type="number"],#concretePanel input[id^="simCustomQty_"],#simLibraryPrice,#concretePanel input[id^="cost_"],#studyManualBaseFields input[type="number"],#concretePanel input.study-manual-qty){-moz-appearance:textfield;appearance:textfield}
+/* Valores dos materiais, margem e transporte (typed-only): só escritos à mão, sem setas */
+:is(#concretePanel input[id^="ccqty_"],#concretePanel input[id^="ccLibQty_"],#concretePanel input[id^="ccOtherAdjuvant"][type="number"],#simMaterialFields input[type="number"],#concretePanel input[id^="simCustomQty_"],#simLibraryPrice,#concretePanel input[id^="cost_"],#studyManualBaseFields input[type="number"],#concretePanel input.study-manual-qty,input.typed-only){-moz-appearance:textfield;appearance:textfield}
 #concretePanel input[id^="ccqty_"]::-webkit-inner-spin-button,
 #concretePanel input[id^="ccqty_"]::-webkit-outer-spin-button,
 #concretePanel input[id^="ccLibQty_"]::-webkit-inner-spin-button,
@@ -138,7 +138,9 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
 #studyManualBaseFields input[type="number"]::-webkit-inner-spin-button,
 #studyManualBaseFields input[type="number"]::-webkit-outer-spin-button,
 #concretePanel input.study-manual-qty::-webkit-inner-spin-button,
-#concretePanel input.study-manual-qty::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#concretePanel input.study-manual-qty::-webkit-outer-spin-button,
+input.typed-only::-webkit-inner-spin-button,
+input.typed-only::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 </style>
 
 <style id="planning-entry-table-style">
@@ -435,8 +437,8 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
     <div id="concreteCompositionsTab">
       <div class="formgrid">
         <div class="full" style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8fbf9">
-          <div style="flex:1;min-width:130px"><label for="concreteBulkMargin">Margem para todos os betões (%)</label><input id="concreteBulkMargin" type="number" min="0" step="0.1"></div>
-          <div style="flex:1;min-width:150px"><label for="concreteBulkTransport">Transporte para todos os betões (€/m³)</label><input id="concreteBulkTransport" type="number" min="0" step="0.01"></div>
+          <div style="flex:1;min-width:130px"><label for="concreteBulkMargin">Margem para todos os betões (%)</label><input id="concreteBulkMargin" class="typed-only" type="number" min="0" step="0.1"></div>
+          <div style="flex:1;min-width:150px"><label for="concreteBulkTransport">Transporte para todos os betões (€/m³)</label><input id="concreteBulkTransport" class="typed-only" type="number" min="0" step="0.01"></div>
           <button type="button" class="secondary" id="concreteApplyBulkValues">Aplicar a todas as composições</button>
           <button type="button" class="secondary" id="concreteResetDefaults">Repor predefinição: 23% + 14 €/m³</button>
         </div>
@@ -460,8 +462,8 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div class="formgrid">
           <div><label for="ccCode">Código da composição</label><input id="ccCode" type="text" maxlength="80" placeholder="Ex.: BET.1234"></div>
           <div><label for="ccName">Nome / designação da composição</label><input id="ccName" type="text" maxlength="180" placeholder="Designação da composição"></div>
-          <div><label for="ccMargin">Margem (%)</label><input id="ccMargin" type="number" min="0" step="0.1"></div>
-          <div><label for="ccTransport">Transporte (€/m³)</label><input id="ccTransport" type="number" min="0" step="0.01"></div>
+          <div><label for="ccMargin">Margem (%)</label><input id="ccMargin" class="typed-only" type="number" min="0" step="0.1"></div>
+          <div><label for="ccTransport">Transporte (€/m³)</label><input id="ccTransport" class="typed-only" type="number" min="0" step="0.01"></div>
         </div>
         <div id="concreteEditCostBreakdown" class="tasknotes"></div>
         <button class="primary" id="concreteEditSave" type="button">Guardar composição</button>
@@ -486,8 +488,8 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div class="full"><label for="simBaseComposition">Carregar composição existente (opcional)</label><select id="simBaseComposition"><option value="">Criar composição de raiz…</option></select><div class="sub">Escolhe uma composição da lista geral para copiar as dosagens para esta simulação. A composição original não será alterada.</div></div>
         <div class="full"><label for="simName">Designação da nova composição *</label><input id="simName" placeholder="Ex.: C30/37 S3 D22" required></div>
         <div><label for="simCode">Referência (opcional)</label><input id="simCode" placeholder="Automática se ficar vazio"><div class="sub">Se não preencheres, a aplicação atribui automaticamente a próxima referência BET.</div></div>
-        <div><label for="simMargin">Margem (%)</label><input id="simMargin" type="number" min="0" step="0.1"></div>
-        <div><label for="simTransport">Transporte (€/m³)</label><input id="simTransport" type="number" min="0" step="0.01"></div>
+        <div><label for="simMargin">Margem (%)</label><input id="simMargin" class="typed-only" type="number" min="0" step="0.1"></div>
+        <div><label for="simTransport">Transporte (€/m³)</label><input id="simTransport" class="typed-only" type="number" min="0" step="0.01"></div>
       </div>
       <div id="simMaterialFields" class="formgrid"></div>
       <div class="full"><h3 style="margin:8px 0 0">Materiais extra nesta composição</h3><p class="sub">Seleciona materiais da biblioteca partilhada (separador Preços/Biblioteca materiais) e indica a dosagem na unidade definida. O custo é incluído automaticamente.</p></div>
@@ -558,8 +560,8 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       </div>
       <p class="sub">Seleciona as composições e indica as quantidades em m³. O PDF seguirá um formato semelhante às propostas comerciais da Restradas e será guardado no arquivo de propostas desta aplicação.</p>
       <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;padding:10px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:#f8fbf9">
-        <div style="flex:1;min-width:130px"><label for="proposalBulkMargin">Margem (%)</label><input id="proposalBulkMargin" type="number" min="0" step="0.1" placeholder="Manter"></div>
-        <div style="flex:1;min-width:130px"><label for="proposalBulkTransport">Transporte (€/m³)</label><input id="proposalBulkTransport" type="number" min="0" step="0.01" placeholder="Manter"></div>
+        <div style="flex:1;min-width:130px"><label for="proposalBulkMargin">Margem (%)</label><input id="proposalBulkMargin" class="typed-only" type="number" min="0" step="0.1" placeholder="Manter"></div>
+        <div style="flex:1;min-width:130px"><label for="proposalBulkTransport">Transporte (€/m³)</label><input id="proposalBulkTransport" class="typed-only" type="number" min="0" step="0.01" placeholder="Manter"></div>
         <button type="button" class="secondary" id="proposalApplyBulk">Aplicar aos betões selecionados</button>
         <button type="button" class="secondary" id="proposalResetPrices">Repor preços base</button>
         <div class="sub" style="flex:1 1 100%">Estas alterações valem só para a proposta: a lista de composições não muda. O custo, a margem, o transporte e a comparação não aparecem no PDF do cliente.</div>
@@ -626,7 +628,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v51';
+const APP_VERSION='v52';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -2131,10 +2133,10 @@ function renderConcrete(){
   const nameCell=document.createElement('td');nameCell.style.cssText='padding:6px 8px;min-width:0';nameCell.title=(c.name||'Sem nome');const nameLine=document.createElement('div');nameLine.style.cssText='display:flex;align-items:flex-start;gap:6px;min-width:0';const nameText=document.createElement('div');nameText.style.cssText='min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;line-height:1.35;flex:1';nameText.textContent=c.name||'Sem nome';const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Editar';b.style.cssText='flex:0 0 auto;margin:0;padding:5px 8px;font-size:11px;white-space:nowrap';b.onclick=()=>openConcreteEdit(c.code);const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Eliminar';del.title='Eliminar esta composição da lista';del.style.cssText='flex:0 0 auto;margin:0;padding:5px 8px;font-size:11px;white-space:nowrap;color:#a32626;border-color:#d9aaaa';del.onclick=()=>{const label=(c.code||'Sem código')+(c.name?' — '+c.name:'');if(!confirm('Tens a certeza de que pretendes eliminar a composição '+label+'?\n\nEsta ação não pode ser anulada. As propostas comerciais já guardadas não serão eliminadas.'))return;const code=String(c.code||'');const before=concreteCompositions.length;concreteCompositions=concreteCompositions.filter(x=>String(x.code||'')!==code);if(concreteCompositions.length===before){alert('Não foi possível localizar a composição para eliminar.');return;}concreteSelectedCodes.delete(code);saveConcreteSelection();saveConcreteData();if(typeof renderSimulator==='function')renderSimulator();};nameLine.append(nameText,b,del);nameCell.append(nameLine);
   const cost=document.createElement('td');cost.style.cssText='padding:10px;text-align:right;white-space:nowrap';cost.textContent=euro(raw.total);
   const margin=document.createElement('td');margin.style.cssText='padding:4px;text-align:right;width:62px';
-  const marginInput=document.createElement('input');marginInput.type='number';marginInput.min='0';marginInput.step='0.1';marginInput.value=Number(c.margin??usualValue('margin'));marginInput.title='Margem (%) — alterar diretamente';marginInput.setAttribute('aria-label','Margem percentual '+(c.code||''));marginInput.style.cssText='width:48px;max-width:100%;min-width:0;box-sizing:border-box;padding:6px 2px;text-align:right;font-size:11px';
+  const marginInput=document.createElement('input');marginInput.type='number';marginInput.className='typed-only';marginInput.min='0';marginInput.step='0.1';marginInput.value=Number(c.margin??usualValue('margin'));marginInput.title='Margem (%) — alterar diretamente';marginInput.setAttribute('aria-label','Margem percentual '+(c.code||''));marginInput.style.cssText='width:48px;max-width:100%;min-width:0;box-sizing:border-box;padding:6px 2px;text-align:right;font-size:11px';
   marginInput.addEventListener('change',()=>{c.margin=Math.max(0,Number(marginInput.value)||0);saveConcreteData()});margin.append(marginInput);
   const transport=document.createElement('td');transport.style.cssText='padding:4px;text-align:right;width:72px';
-  const transportInput=document.createElement('input');transportInput.type='number';transportInput.min='0';transportInput.step='0.01';transportInput.value=Number(c.transport??usualValue('transport'));transportInput.title='Transporte (€/m³) — alterar diretamente';transportInput.setAttribute('aria-label','Transporte por metro cúbico '+(c.code||''));transportInput.style.cssText='width:62px;max-width:100%;min-width:0;box-sizing:border-box;padding:6px 2px;text-align:right;font-size:11px';
+  const transportInput=document.createElement('input');transportInput.type='number';transportInput.className='typed-only';transportInput.min='0';transportInput.step='0.01';transportInput.value=Number(c.transport??usualValue('transport'));transportInput.title='Transporte (€/m³) — alterar diretamente';transportInput.setAttribute('aria-label','Transporte por metro cúbico '+(c.code||''));transportInput.style.cssText='width:62px;max-width:100%;min-width:0;box-sizing:border-box;padding:6px 2px;text-align:right;font-size:11px';
   transportInput.addEventListener('change',()=>{c.transport=Math.max(0,Number(transportInput.value)||0);saveConcreteData()});transport.append(transportInput);
   const price=document.createElement('td');price.style.cssText='padding:10px;text-align:right;white-space:nowrap;font-weight:750;color:#173b32';price.textContent=euro(sale);
   const action=document.createElement('td');action.style.cssText='padding:6px 4px;min-width:250px';const actionLine=document.createElement('div');actionLine.style.cssText='display:flex;align-items:center;justify-content:flex-start;gap:3px;flex-wrap:nowrap;white-space:nowrap';const pdf=makeMiniAction('PDF dosagens',()=>exportCompositionSheet(c,'download'));const wa=makeMiniAction('WhatsApp',()=>exportCompositionSheet(c,'whatsapp'));const em=makeMiniAction('Email',()=>exportCompositionSheet(c,'email'));[pdf,wa,em].forEach(btn=>{btn.style.cssText='flex:0 0 auto;margin:0;padding:6px 7px;font-size:10px;white-space:nowrap';actionLine.append(btn)});action.append(actionLine);
@@ -2352,8 +2354,8 @@ function saveSimulator(){
  alert('Composição adicionada à lista geral com a referência '+c.code+'.');
  setConcreteTab('compositions');renderConcrete();
 }
-// Valores dos materiais: só escritos à mão. As setas do teclado e a roda do rato não alteram o número.
-const TYPED_ONLY_FIELDS='#concretePanel input[id^="ccqty_"],#concretePanel input[id^="ccLibQty_"],#concretePanel input[id^="ccOtherAdjuvant"][type="number"],#simMaterialFields input[type="number"],#concretePanel input[id^="simCustomQty_"],#simLibraryPrice,#concretePanel input[id^="cost_"],#studyManualBaseFields input[type="number"],#concretePanel input.study-manual-qty';
+// Valores dos materiais, margem e transporte: só escritos à mão. As setas do teclado e a roda do rato não alteram o número.
+const TYPED_ONLY_FIELDS='#concretePanel input[id^="ccqty_"],#concretePanel input[id^="ccLibQty_"],#concretePanel input[id^="ccOtherAdjuvant"][type="number"],#simMaterialFields input[type="number"],#concretePanel input[id^="simCustomQty_"],#simLibraryPrice,#concretePanel input[id^="cost_"],#studyManualBaseFields input[type="number"],#concretePanel input.study-manual-qty,input.typed-only';
 document.addEventListener('keydown',e=>{if((e.key==='ArrowUp'||e.key==='ArrowDown')&&e.target.matches&&e.target.matches(TYPED_ONLY_FIELDS))e.preventDefault();});
 document.addEventListener('wheel',e=>{const el=document.activeElement;if(el&&el===e.target&&el.matches(TYPED_ONLY_FIELDS))el.blur();},{capture:true,passive:true});
 function makeMiniAction(label,fn){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.style.cssText='margin:3px;padding:6px 8px;font-size:11px';b.onclick=fn;return b}
@@ -2448,7 +2450,7 @@ function renderProposalRows(){
   cell('padding:8px').innerHTML=`<strong>${safeText(c.code||'')}</strong><div>${safeText(c.name||'')}</div>`;
   const costCell=cell(money);
   const priceInput=(field,step,name)=>{
-   const input=document.createElement('input');input.type='number';input.min='0';input.step=step;input.setAttribute('aria-label',name+' na proposta para '+label);
+   const input=document.createElement('input');input.type='number';input.className='typed-only';input.min='0';input.step=step;input.setAttribute('aria-label',name+' na proposta para '+label);
    input.style.cssText='width:66px;max-width:100%;box-sizing:border-box;padding:6px 4px;text-align:right;font-size:12px';
    input.value=proposalPricing(entry)[field];
    // Campo vazio: volta ao valor da lista de composições.
