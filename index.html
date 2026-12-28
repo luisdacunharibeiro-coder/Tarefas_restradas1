@@ -543,6 +543,10 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       <div class="panel"><div class="panelhead"><div><h3 style="margin:0">Planeamento registado</h3><div class="sub" id="planningSummary">Sem registos.</div></div></div><div id="planningList"></div></div>
     </div>
     <div id="concreteProposalTab" class="hidden">
+      <div id="proposalRevisionBox" hidden aria-live="polite" style="padding:12px;margin-bottom:12px;border:1px solid #9fcac0;border-radius:10px;background:#eef7f4">
+        <div id="proposalRevisionText"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="secondary" id="proposalUseTodayCosts" style="width:auto">Usar os custos de hoje</button><button type="button" class="secondary" id="proposalCancelRevision" style="width:auto">Cancelar revisão</button></div>
+      </div>
       <div class="formgrid">
         <div class="full" style="grid-column:1/-1"><button type="button" class="secondary" id="proposalImportClients">Importar lista de clientes (Excel ou CSV)</button><input id="proposalClientImport" type="file" accept=".xlsx,.xls,.csv" hidden aria-label="Ficheiro com a lista de clientes"><div class="sub" id="proposalClientCount" style="margin-top:6px"></div></div>
         <div class="picker" style="grid-column:1/-1"><label for="proposalClient">Cliente</label><div class="pickerrow"><input id="proposalClient" placeholder="Escolhe da lista ou escreve" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="proposalClientList"><button type="button" class="secondary" id="proposalClientOpen" aria-label="Abrir lista de clientes">▾</button></div><div class="pickerlist" id="proposalClientList" hidden></div></div>
@@ -551,7 +555,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div><label for="proposalContact">Contacto / email</label><input id="proposalContact" placeholder="Telefone ou email"></div>
         <div><label for="proposalTax">N.º contribuinte</label><input id="proposalTax" placeholder="NIF (opcional)"></div>
         <div><label for="proposalDate">Data da proposta</label><input id="proposalDate" type="date"></div>
-        <div><label for="proposalRef">Referência da proposta</label><input id="proposalRef" value="BP.26.000_R00" placeholder="Ex.: BP.26.280_R00"></div>
+        <div><label for="proposalRef">Referência da proposta</label><input id="proposalRef" placeholder="Ex.: BP.26.280_R00" autocomplete="off" aria-describedby="proposalRefHint"><div class="sub" id="proposalRefHint" style="margin-top:4px"></div></div>
         <div><label for="proposalResponsible">Responsável pela proposta</label><input id="proposalResponsible" placeholder="Nome do responsável"></div>
         <div><label for="proposalPumpType">Equipamento de bombagem</label><select id="proposalPumpType"><option value="none">Sem bombagem</option><option value="Autobomba">Autobomba</option><option value="Camião-bomba">Camião-bomba</option></select></div>
         <div><label for="proposalPumpMode">Forma de cobrança da bombagem</label><select id="proposalPumpMode"><option value="perM3">Preço por m³</option><option value="fixed">Preço fixo / total (€)</option></select></div>
@@ -572,7 +576,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       </div>
       <button class="primary" type="button" id="generateProposal">Gerar e guardar proposta PDF</button>
       <section class="panel" style="margin-top:16px">
-        <div class="panelhead"><div><h3>📁 Arquivo de propostas PDF</h3><div class="sub">Os PDFs ficam guardados primeiro neste dispositivo. Depois podes partilhar o ficheiro por Email ou WhatsApp.</div></div><button class="secondary" type="button" id="refreshProposalArchive">Atualizar</button></div>
+        <div class="panelhead"><div><h3>📁 Arquivo de propostas PDF</h3><div class="sub">Os PDFs ficam guardados primeiro neste dispositivo. Depois podes partilhar o ficheiro por Email ou WhatsApp. "Criar revisão" reabre a proposta para mudares só o necessário.</div></div><button class="secondary" type="button" id="refreshProposalArchive">Atualizar</button></div>
         <div id="proposalSyncStatus" class="sub" aria-live="polite" style="margin-bottom:8px"></div><div id="proposalArchiveList"><div class="empty">A carregar propostas guardadas…</div></div>
         <div id="proposalInlinePreview" style="display:none;margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#eef4f0"><strong>Pré-visualização da proposta guardada</strong><button class="secondary" type="button" id="closeProposalPreview">Fechar pré-visualização</button></div><iframe id="proposalPreviewFrame" title="Pré-visualização da proposta comercial" style="display:block;width:100%;height:75vh;min-height:520px;border:0;background:#fff"></iframe></div>
       </section>
@@ -628,7 +632,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v52';
+const APP_VERSION='v53';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -2403,20 +2407,20 @@ async function exportCompositionSheet(c,mode='download',includeDetailedCost=fals
  finally{host.remove()}
 }
 // Escolhas da proposta em curso. A margem e o transporte alterados aqui não mudam a lista de composições;
-// null significa "usar o valor da lista". Ficam fora da tabela para sobreviverem quando ela é redesenhada (ex.: sincronização).
+// null significa "usar o valor da lista". Numa revisão, cost guarda o custo da proposta original, para o preço não mudar sozinho. Ficam fora da tabela para sobreviverem quando ela é redesenhada (ex.: sincronização).
 const proposalDraft=new Map();
 function proposalEntries(){
  const seen=new Map();
  return concreteCompositions.map(c=>{
   const code=String(c.code),n=seen.get(code)||0;seen.set(code,n+1);
   const key=n?code+'#'+n:code;
-  if(!proposalDraft.has(key))proposalDraft.set(key,{on:false,qty:'1',margin:null,transport:null});
+  if(!proposalDraft.has(key))proposalDraft.set(key,{on:false,qty:'1',margin:null,transport:null,cost:null});
   return {c,key,d:proposalDraft.get(key)};
  });
 }
 function proposalPricing({c,d}){
  const cents=v=>Math.round((v+Number.EPSILON)*100)/100;
- const cost=concreteRawCost(c).total,baseMargin=Number(c.margin??usualValue('margin'))||0,baseTransport=Number(c.transport??usualValue('transport'))||0;
+ const cost=d.cost??concreteRawCost(c).total,baseMargin=Number(c.margin??usualValue('margin'))||0,baseTransport=Number(c.transport??usualValue('transport'))||0;
  const margin=d.margin??baseMargin,transport=d.transport??baseTransport;
  const base=concreteSalePrice(c),price=cost*(1+margin/100)+transport;
  return {cost,baseMargin,baseTransport,margin,transport,base,price,diff:cents(cents(price)-cents(base))};
@@ -2474,7 +2478,7 @@ function renderProposalRows(){
   refresh();tbody.append(tr);
  });
  if(focused)[...tbody.querySelectorAll('input')].find(x=>x.getAttribute('aria-label')===focused)?.focus({preventScroll:true});
- renderProposalSummary();
+ renderProposalSummary();renderProposalRevision();
 }
 function applyProposalBulk(){
  const read=id=>{const el=$(id);if(el.validity.badInput)return NaN;return el.value.trim()===''?null:Number(el.value);};
@@ -2487,9 +2491,9 @@ function applyProposalBulk(){
  renderProposalRows();
 }
 function resetProposalPrices(){
- if(!proposalEntries().some(({d})=>d.margin!==null||d.transport!==null))return;
+ if(!proposalEntries().some(({d})=>d.margin!==null||d.transport!==null||d.cost!==null))return;
  if(!confirm('Repor em todos os betões da proposta a margem e o transporte da lista de composições?'))return;
- proposalDraft.forEach(d=>{d.margin=null;d.transport=null;});
+ proposalDraft.forEach(d=>{d.margin=null;d.transport=null;d.cost=null;});
  renderProposalRows();
 }
 // Deixa o formulário como ao abrir o programa. Não toca no arquivo de PDFs, nos clientes nem nas composições.
@@ -2499,7 +2503,101 @@ function clearProposalForm(){
  $('proposalDate').value=localToday();
  proposalClientId='';
  proposalDraft.clear();
+ proposalRevision=null;proposalRefAuto='';suggestProposalRef();
  renderProposalRows();
+}
+// --- Numeração: BP.<ano>.<número>_R<revisão>. O número seguinte sai das propostas guardadas em todos os dispositivos. ---
+let proposalRefs=[],proposalRefAuto='',proposalRevision=null;
+function parseProposalRef(ref){
+ const text=String(ref||'').trim(),rev=text.match(/^(.*?)[\s._-]*R(\d+)$/i),base=rev?rev[1]:text,n=base.match(/^BP[\s._-]*(\d{2})[\s._-]+(\d+)$/i);
+ return {base,rev:rev?Number(rev[2]):0,year:n?n[1]:null,number:n?Number(n[2]):null,key:n?`BP.${n[1]}.${Number(n[2])}`:clientKey(base)};
+}
+const sameProposalRef=(a,b)=>{const x=parseProposalRef(a),y=parseProposalRef(b);return x.key===y.key&&x.rev===y.rev;};
+function nextProposalRef(refs,date){
+ const year=String(date||localToday()).slice(2,4),last=refs.map(parseProposalRef).filter(p=>p.year===year).reduce((m,p)=>Math.max(m,p.number),0);
+ return `BP.${year}.${String(last+1).padStart(3,'0')}_R00`;
+}
+function nextRevisionRef(refs,ref){
+ const from=parseProposalRef(ref),last=refs.map(parseProposalRef).filter(p=>p.key===from.key).reduce((m,p)=>Math.max(m,p.rev),from.rev);
+ return `${from.base||'BP'}_R${String(last+1).padStart(2,'0')}`;
+}
+function automaticProposalRef(){return proposalRevision?nextRevisionRef(proposalRefs,proposalRevision.ref):nextProposalRef(proposalRefs,$('proposalDate').value);}
+// Só escreve no campo enquanto lá estiver o valor automático; uma referência escrita à mão nunca é substituída.
+function suggestProposalRef(){
+ const el=$('proposalRef');
+ if(el.value===proposalRefAuto){proposalRefAuto=automaticProposalRef();el.value=proposalRefAuto;}
+ renderProposalRefHint();
+}
+function renderProposalRefHint(){
+ const ref=$('proposalRef').value.trim(),hint=$('proposalRefHint'),repeated=!!ref&&proposalRefs.some(x=>sameProposalRef(x,ref));
+ hint.textContent=repeated?'Já existe uma proposta guardada com esta referência.':!ref?'Se ficar vazia, é usada '+automaticProposalRef()+'.':ref===proposalRefAuto?'Número automático. Podes alterá-lo.':'Escrita à mão. As propostas seguintes continuam a partir do número mais alto.';
+ hint.style.color=repeated?'#a32626':'';
+}
+// Antes de gerar, confirma também as referências que outro dispositivo já enviou. Devolve false se não foi possível confirmar.
+async function refreshProposalRefs(){
+ const saved=(await getProposalPdfs()).map(p=>p.ref);let online=[],checked=false;
+ if(cloudUser){
+  try{
+   const query=supabaseClient.from(PROPOSAL_TABLE).select('id,ref:dados->>ref').eq('user_id',cloudUser.id).eq('eliminado',false).not('id','like',ATTACHMENT_PREFIX+'%').order('updated_at',{ascending:false}).limit(1000);
+   const {data,error}=await Promise.race([query,new Promise((_,reject)=>setTimeout(()=>reject(new Error('sem resposta')),8000))]);
+   if(error)throw error;
+   online=(data||[]).map(x=>x.ref);checked=true;
+  }catch(e){console.warn('Numeração não confirmada com os outros dispositivos:',e);}
+ }
+ proposalRefs=[...saved,...online].filter(Boolean);
+ return checked;
+}
+// --- Revisões: cada proposta guarda também o que foi preenchido, para poder ser reaberta. ---
+function proposalFormSnapshot(){
+ const v=id=>$(id).value.trim();
+ return {client:v('proposalClient'),clientId:proposalClientId,work:v('proposalWork'),address:v('proposalAddress'),contact:v('proposalContact'),tax:v('proposalTax'),responsible:v('proposalResponsible'),notes:v('proposalNotes'),
+  pumpType:$('proposalPumpType').value,pumpMode:$('proposalPumpMode').value,pumpPrice:$('proposalPumpPrice').value,
+  items:proposalEntries().filter(({d})=>d.on&&Number(d.qty)>0).map(e=>{const p=proposalPricing(e);return {key:e.key,code:String(e.c.code??''),name:e.c.name||'',qty:String(e.d.qty),margin:p.margin,transport:p.transport,cost:p.cost};})};
+}
+function proposalFormInUse(){
+ return !!proposalRevision||[...proposalDraft.values()].some(d=>d.on)||['proposalClient','proposalWork','proposalAddress','proposalContact','proposalTax','proposalResponsible','proposalNotes'].some(id=>$(id).value.trim());
+}
+function startProposalRevision(item){
+ if(proposalFormInUse()&&!confirm('O formulário da proposta já tem dados preenchidos. Queres substituí-los pelos da proposta '+item.ref+'?'))return;
+ clearProposalForm();
+ const form=item.form,plain=v=>v&&v!=='—'?v:'',set=(id,v)=>{$(id).value=v||'';};
+ set('proposalClient',form?form.client:plain(item.client));
+ if(form){
+  [['proposalWork','work'],['proposalAddress','address'],['proposalContact','contact'],['proposalTax','tax'],['proposalResponsible','responsible'],['proposalNotes','notes'],['proposalPumpPrice','pumpPrice']].forEach(([id,k])=>set(id,form[k]));
+  $('proposalPumpType').value=form.pumpType;$('proposalPumpMode').value=form.pumpMode;
+  proposalClientId=form.clientId||'';
+  // Se o cliente for trocado na revisão, os dados do cliente anterior não podem ficar.
+  if(proposalClientId&&proposalLibraryClient()?.id===proposalClientId)['proposalWork','proposalAddress','proposalContact','proposalTax'].forEach(id=>{const el=$(id);if(el.value)el.dataset.auto=el.value;});
+  else proposalClientId='';
+  const entries=proposalEntries(),used=new Set();
+  form.items.forEach(it=>{
+   const match=entries.find(e=>!used.has(e.key)&&String(e.c.code??'')===it.code&&(e.c.name||'')===it.name),key=match?match.key:it.key;used.add(key);
+   proposalDraft.set(key,{on:true,qty:it.qty,margin:it.margin,transport:it.transport,cost:it.cost,label:[it.code,it.name].filter(Boolean).join(' ')});
+  });
+ }else{
+  const client=proposalLibraryClient(),work=plain(item.work);
+  if(client)chooseProposalClient(client);
+  const known=client&&(client.works||[]).find(w=>clientKey(w.name)===clientKey(work));
+  if(known)chooseProposalWork(client,known);else{fillFromLibrary('proposalWork','');fillFromLibrary('proposalAddress','');set('proposalWork',work);}
+ }
+ proposalRevision={ref:item.ref,client:plain(item.client),complete:!!form};
+ suggestProposalRef();renderProposalRows();
+ $('proposalRevisionBox').scrollIntoView({behavior:'smooth',block:'start'});
+}
+// Betões da proposta original que já não existem na lista de composições.
+function missingProposalItems(){
+ const keys=new Set(proposalEntries().map(e=>e.key));
+ return [...proposalDraft].filter(([key,d])=>d.on&&d.label&&!keys.has(key)).map(([,d])=>d.label);
+}
+function changedProposalCosts(){return proposalEntries().filter(({c,d})=>d.on&&d.cost!=null&&Math.abs(d.cost-concreteRawCost(c).total)>=0.005);}
+function renderProposalRevision(){
+ const box=$('proposalRevisionBox');box.hidden=!proposalRevision;if(!proposalRevision)return;
+ const changed=changedProposalCosts().length,missing=missingProposalItems(),{ref,client,complete}=proposalRevision;
+ $('proposalUseTodayCosts').hidden=!changed;
+ $('proposalRevisionText').innerHTML=`<strong>Revisão da proposta ${safeText(ref)}</strong>${client?' · '+safeText(client):''}`+
+  `<div class="sub" style="margin-top:4px">${complete?'Muda só o necessário e gera o PDF. Os preços são os da proposta original e a proposta anterior continua no arquivo.':'Desta proposta só ficou guardado o PDF. Escolhe de novo os betões, as quantidades e os preços; as revisões seguintes já abrem com tudo preenchido.'}</div>`+
+  (changed?`<div class="sub" style="margin-top:4px;color:#8a5a00"><strong>${changed} betão(ões) têm hoje um custo de produção diferente.</strong> O preço só muda se escolheres usar os custos de hoje.</div>`:'')+
+  (missing.length?`<div class="sub" style="margin-top:4px;color:#a32626"><strong>Já não estão na lista de composições e não entram na revisão:</strong> ${safeText(missing.join('; '))}</div>`:'');
 }
 const PROPOSAL_DB_NAME='RestradasProposalArchiveV1';
 let proposalDbPromise=null;
@@ -2527,8 +2625,8 @@ async function deleteProposalPdf(id){
 }
 function proposalFilename(ref,client){
  const clean=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9._-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,80);
- // O nome do ficheiro é a referência da proposta; se estiver vazia, usar a referência padrão.
- return (clean(ref||'BP.26.000_R00')||'BP.26.000_R00')+'.pdf';
+ // O nome do ficheiro é a referência da proposta; sem caracteres aproveitáveis, usar um nome genérico.
+ return (clean(ref)||'Proposta_Restradas')+'.pdf';
 }
 function proposalHtml(data){
  const {client,work,address,contact,tax,date,ref,responsible,notes,selected,pumpType,pumpMode,pumpPrice,pumpTotal,volume,total,showTotals}=data;
@@ -2583,7 +2681,7 @@ function proposalHtml(data){
  </style>
  <div class="sheet">
  <header>${logo}<div><div class="companytitle">Restradas - Revitalização de Estradas do Norte, Lda.</div></div></header>
- <div class="clientgrid"><div><strong>Obra:</strong> ${safeText(work||'—')}</div><div class="proc"><strong>Proc. nº:</strong> ${safeText(ref||'BP.26.000_R00')}</div>
+ <div class="clientgrid"><div><strong>Obra:</strong> ${safeText(work||'—')}</div><div class="proc"><strong>Proc. nº:</strong> ${safeText(ref||'—')}</div>
  <div><strong>Cliente:</strong> ${safeText(client||'—')}</div><div><strong>Contribuinte:</strong> ${safeText(tax||'—')}</div>
  <div><strong>Morada:</strong> ${safeText(address||'—')}</div><div><strong>Contacto:</strong> ${safeText(contact||'—')}</div>
  <div><strong>Data:</strong> ${safeText(dateLabel(date))}</div></div>
@@ -2597,16 +2695,19 @@ async function renderProposalArchive(){
  const host=$('proposalArchiveList');if(!host)return;
  try{
   const items=await getProposalPdfs();
+  proposalRefs=items.map(p=>p.ref).filter(Boolean);suggestProposalRef();
   if(!items.length){host.innerHTML='<div class="empty">Ainda não existem propostas guardadas. Quando gerares um PDF, ficará listado aqui.</div>';return}
   host.innerHTML='';
   items.forEach(item=>{
    const row=document.createElement('div');row.className='task';row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:8px;padding:14px;min-width:0;';
    const content=document.createElement('div');content.style.cssText='flex:1 1 240px;min-width:0;overflow-wrap:anywhere;';
    const title=document.createElement('div');title.className='tasktitle';title.style.cssText='overflow-wrap:anywhere;word-break:normal;white-space:normal;';title.textContent=item.ref+' · '+item.client;
-   const meta=document.createElement('div');meta.className='sub';meta.textContent=(item.work||'Sem obra')+' · '+dateLabel(item.date)+' · Guardado '+new Date(item.createdAt).toLocaleString('pt-PT');
+   const meta=document.createElement('div');meta.className='sub';meta.textContent=(item.revisionOf?'Revisão de '+item.revisionOf+' · ':'')+(item.work||'Sem obra')+' · '+dateLabel(item.date)+' · Guardado '+new Date(item.createdAt).toLocaleString('pt-PT');
    content.append(title,meta);
+   if(item.form&&items.some(x=>x!==item&&sameProposalRef(x.ref,item.ref))){const warn=document.createElement('div');warn.className='sub';warn.style.color='#a32626';warn.textContent='Referência repetida no arquivo';content.append(warn);}
    const actions=document.createElement('div');actions.style.cssText='display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;';
    const btn=(label,cls,fn)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.style.cssText='width:auto;min-width:82px;max-width:130px;min-height:42px;white-space:normal;flex:0 0 auto;padding:8px 12px;';b.onclick=fn;actions.append(b)};
+   btn('Criar revisão','secondary',()=>startProposalRevision(item));
    btn('Ver na aplicação','secondary',()=>showProposalPreview(item));
    btn('Abrir noutra página','secondary',()=>openProposalPdf(item));
    btn('Descarregar','secondary',()=>downloadProposal(item));
@@ -2657,15 +2758,27 @@ async function shareProposal(item,mode){
  alert('A partilha com PDF anexado não está disponível neste navegador. O PDF foi descarregado; anexa-o à mensagem antes de enviar.');
 }
 async function generateConcreteProposal(){
+ const button=$('generateProposal');if(button.disabled)return;
  const selected=proposalEntries().filter(({d})=>d.on).map(e=>({c:e.c,qty:Math.max(0,Number(e.d.qty)||0),price:proposalPricing(e).price})).filter(x=>x.qty>0);
  if(!selected.length){alert('Seleciona pelo menos uma composição e indica uma quantidade superior a zero.');return}
  if(!window.html2pdf){alert('Não foi possível carregar o gerador de PDF. Verifica a ligação à internet e tenta novamente.');return}
  const client=$('proposalClient').value.trim()||'—',work=$('proposalWork').value.trim()||'—',address=$('proposalAddress').value.trim(),contact=$('proposalContact').value.trim(),tax=$('proposalTax').value.trim();
- const date=$('proposalDate').value||localToday(),ref=$('proposalRef').value.trim()||'BP.26.000_R00',responsible=$('proposalResponsible').value.trim(),notes=$('proposalNotes').value.trim();
+ const date=$('proposalDate').value||localToday(),responsible=$('proposalResponsible').value.trim(),notes=$('proposalNotes').value.trim();
  const volume=selected.reduce((sum,x)=>sum+x.qty,0),concreteTotal=selected.reduce((sum,x)=>sum+x.price*x.qty,0);
  const pumpType=$('proposalPumpType').value,pumpMode=$('proposalPumpMode').value,pumpPrice=Math.max(0,Number($('proposalPumpPrice').value)||0);
  const pumpTotal=pumpType==='none'?0:(pumpMode==='perM3'?pumpPrice*volume:pumpPrice),total=concreteTotal+pumpTotal;
  const showTotals=selected.some(({qty})=>Math.abs(qty-1)>0.000001);
+ const missing=missingProposalItems();
+ if(missing.length&&!confirm('Estes betões da proposta original já não estão na lista de composições e não entram na revisão:\n\n'+missing.join('\n')+'\n\nQueres gerar mesmo assim?'))return;
+ const form=proposalFormSnapshot(),revisionOf=proposalRevision?proposalRevision.ref:'',originalLabel=button.textContent;
+ button.disabled=true;button.textContent='A confirmar a referência…';
+ let ref='',numberingChecked=false;
+ try{
+  numberingChecked=await refreshProposalRefs();suggestProposalRef();
+  ref=$('proposalRef').value.trim()||automaticProposalRef();
+  if(proposalRefs.some(x=>sameProposalRef(x,ref))&&!confirm('Já existe uma proposta com a referência '+ref+'. Queres repetir a referência?\n\nSe cancelares, podes corrigi-la. A seguinte livre é '+automaticProposalRef()+'.'))ref='';
+ }catch(err){ref='';alert('Não foi possível consultar o arquivo de propostas: '+(err.message||'erro')+'.');}
+ if(!ref){button.disabled=false;button.textContent=originalLabel;return;}
  const data={client,work,address,contact,tax,date,ref,responsible,notes,selected,pumpType,pumpMode,pumpPrice,pumpTotal,volume,total,showTotals};
  const filename=proposalFilename(ref,client);
  const renderHost=document.createElement('div');
@@ -2676,7 +2789,7 @@ async function generateConcreteProposal(){
  document.body.appendChild(renderHost);
  const pdfDocument=renderHost.querySelector('#proposalPdfDocument');
  pdfDocument.style.cssText+='display:block!important;visibility:visible!important;opacity:1!important;position:relative!important;left:0!important;top:0!important;width:210mm!important;max-width:210mm!important;margin:0!important;padding:0!important;overflow:visible!important;';
- const button=$('generateProposal'),originalLabel=button.textContent;button.disabled=true;button.textContent='A gerar e guardar PDF…';
+ button.textContent='A gerar e guardar PDF…';
  try{
   // Esperar que o browser componha o layout e que o logótipo esteja carregado.
   const logoImages=Array.from(pdfDocument.querySelectorAll('img'));
@@ -2689,7 +2802,7 @@ async function generateConcreteProposal(){
    pagebreak:{mode:['css','legacy'],avoid:['tr','img','header']}
   }).from(pdfDocument).toPdf().get('pdf').then(pdf=>pdf.output('blob'));
   if(!blob||blob.size<1000)throw new Error('O PDF gerado está vazio. Confirma se o conteúdo da proposta está visível e tenta novamente.');
-  const record={id:(crypto.randomUUID?crypto.randomUUID():'proposal-'+Date.now()+'-'+Math.random().toString(36).slice(2)),ref,client,work,date,filename,blob,createdAt:Date.now()};
+  const record={id:(crypto.randomUUID?crypto.randomUUID():'proposal-'+Date.now()+'-'+Math.random().toString(36).slice(2)),ref,client,work,date,filename,blob,form,createdAt:Date.now()};if(revisionOf)record.revisionOf=revisionOf;
   await saveProposalPdf(record);
   // Só depois de o PDF estar guardado; se algo falhar antes, fica tudo o que foi escrito.
   clearProposalForm();
@@ -2697,7 +2810,7 @@ async function generateConcreteProposal(){
   renderHost.remove();
   await renderProposalArchive();
   showProposalPreview(record);
-  alert('Proposta gerada e guardada no arquivo desta aplicação. O formulário ficou limpo para uma nova proposta. A pré-visualização fica disponível aqui; podes partilhar o PDF através dos botões Email ou WhatsApp no arquivo.');
+  alert('Proposta '+ref+' gerada e guardada no arquivo desta aplicação.'+(numberingChecked?'':' Não foi possível confirmar a numeração com os outros dispositivos.')+' O formulário ficou limpo para uma nova proposta. A pré-visualização fica disponível aqui; podes partilhar o PDF através dos botões Email ou WhatsApp no arquivo.');
  }catch(err){
   console.error('Erro ao gerar/guardar proposta PDF:',err);
   alert('Não foi possível gerar ou guardar o PDF. '+(err.message||'Verifica se o navegador permite armazenamento local e tenta novamente.'));
@@ -3289,7 +3402,11 @@ $('generateProposal').onclick=generateConcreteProposal;
 $('proposalApplyBulk').onclick=applyProposalBulk;$('proposalResetPrices').onclick=resetProposalPrices;
 if($('closeProposalPreview'))$('closeProposalPreview').onclick=()=>{const panel=$('proposalInlinePreview'),frame=$('proposalPreviewFrame');if(frame)frame.src='about:blank';if(panel)panel.style.display='none';if(activeProposalPreviewUrl){URL.revokeObjectURL(activeProposalPreviewUrl);activeProposalPreviewUrl=null}};
 $('refreshProposalArchive').onclick=renderProposalArchive;
-$('proposalDate').value=localToday();
+$('proposalUseTodayCosts').onclick=()=>{proposalDraft.forEach(d=>{d.cost=null;});renderProposalRows();};
+$('proposalCancelRevision').onclick=()=>{if(confirm('Cancelar a revisão e limpar o formulário? A proposta original continua no arquivo.'))clearProposalForm();};
+$('proposalRef').value='';$('proposalRef').addEventListener('input',renderProposalRefHint);
+$('proposalRef').addEventListener('change',()=>{if(!$('proposalRef').value.trim())$('proposalRef').value=proposalRefAuto=automaticProposalRef();renderProposalRefHint();});
+$('proposalDate').value=localToday();$('proposalDate').addEventListener('change',suggestProposalRef);
 loadConcreteData();renderConcrete();renderConcreteCosts();renderProposalRows();renderProposalArchive();
 // A lista de composições só fica disponível depois de loadConcreteData(). Atualizar aqui evita o seletor manual vazio no arranque.
 if(typeof studyRenderManualSourceOptions==='function')studyRenderManualSourceOptions();
