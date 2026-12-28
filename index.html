@@ -175,6 +175,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
     <div><strong>Sincronização entre dispositivos</strong><div id="cloudStatus" class="sub">A ligar ao Supabase…</div><div id="cloudDetails" class="sub"></div></div>
     <div style="display:flex;gap:7px;flex-wrap:wrap"><button id="cloudSyncNow" class="primary hidden" type="button">Sincronizar agora</button><button id="cloudLogout" class="secondary hidden" type="button">Terminar sessão</button></div>
   </div>
+  <div id="concreteDispute" class="hidden" style="margin-top:12px;padding:12px;border:1px solid #e3b45c;border-left:6px solid #d97706;border-radius:10px;background:#fff7e8"></div>
   <form id="cloudLoginForm" style="margin-top:10px">
     <label for="cloudEmail">E-mail</label><input id="cloudEmail" type="email" autocomplete="username" required placeholder="O e-mail da tua conta Supabase">
     <label for="cloudPassword">Palavra-passe</label><input id="cloudPassword" type="password" autocomplete="current-password" required placeholder="A palavra-passe definida para a conta">
@@ -608,7 +609,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v47';
+const APP_VERSION='v48';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -774,16 +775,73 @@ function mergeRecords(kind,remote,local,deleted){
   (Array.isArray(remote)?remote:[]).forEach(add);(Array.isArray(local)?local:[]).forEach(add);
   return [...map].filter(([id,r])=>!isTombstoned(deleted,kind,id,recordStamp(r))).map(([,r])=>Array.isArray(r.photos)&&r.photos.some(p=>p&&p.__ref)?{...r,photos:r.photos.map(p=>unpackPhoto(p,contents))}:r);
 }
+// Composições e preços diferentes neste dispositivo e na nuvem, sem data que diga quais são os mais recentes.
+// Até o utilizador escolher, cada lado fica como está: este dispositivo não altera a nuvem nem o contrário.
+let concreteDispute=null;
 function mergeCompositions(remote,local,deleted){
-  const r=Array.isArray(remote.compositions)?remote.compositions:[],l=Array.isArray(local.compositions)?local.compositions:[];
-  const localNewer=(Number(local.compositionsUpdatedAt)||0)>(Number(remote.compositionsUpdatedAt)||0);
-  // Em empate de registo, vence a biblioteca mais recente.
-  const merged=localNewer?mergeRecords('compositions',l,r,deleted):mergeRecords('compositions',r,l,deleted);
-  // Bibliotecas da v44 não têm data por composição: o que só existe na mais antiga foi substituído.
-  const newer=localNewer?l:r,codes=new Set(newer.map(c=>String(c.code)));
-  return newer.some(c=>!c.updatedAt)?merged.filter(c=>c.updatedAt||codes.has(String(c.code))):merged;
+  const index=list=>{const m=new Map();(Array.isArray(list)?list:[]).forEach(c=>{const id=recordId('compositions',c||{});if(id&&!isTombstoned(deleted,'compositions',id,recordStamp(c)))m.set(id,c);});return m;};
+  const r=index(remote.compositions),l=index(local.compositions),out=[],dispute={changed:new Map(),localOnly:new Map(),remoteOnly:new Map()};
+  l.forEach((c,id)=>{
+    const other=r.get(id);
+    if(!other){if(!recordStamp(c)&&r.size)dispute.localOnly.set(id,c);out.push(c);return;}
+    const newer=recordStamp(c)-recordStamp(other);
+    if(newer===0&&recordContent(c)!==recordContent(other)){dispute.changed.set(id,other);out.push(c);}
+    else out.push(newer>0?c:other);
+  });
+  r.forEach((c,id)=>{if(l.has(id))return;if(!recordStamp(c)&&l.size)dispute.remoteOnly.set(id,c);else out.push(c);});
+  return {list:out,dispute};
 }
-function costsStamp(c){return Number(c.costsUpdatedAt)||(Object.values(c.costs||{}).some(v=>Number(v)>0)?Number(c.compositionsUpdatedAt)||1:0);}
+function pricesContent(c){
+  const used=Object.fromEntries(Object.entries(c.priceHistory||{}).filter(([,l])=>Array.isArray(l)&&l.some(x=>Number(x.price)>0)));
+  return recordContent(Object.keys(used).length?used:Object.fromEntries(Object.entries(c.costs||{}).filter(([,v])=>Number(v)>0)));
+}
+function hasPrices(c){return Object.values(c.costs||{}).some(v=>Number(v)>0);}
+// O que deste dispositivo pode ir para a nuvem: nas diferenças por decidir, fica o que a nuvem já tinha.
+function cloudConcrete(data){
+  const d=concreteDispute;if(!d)return data;
+  const list=(data.compositions||[]).filter(c=>recordStamp(c)||!d.localOnly.has(recordId('compositions',c))).map(c=>{const other=d.changed.get(recordId('compositions',c));return other&&recordStamp(other)===recordStamp(c)?other:c;});
+  const have=new Set(list.map(c=>recordId('compositions',c)));
+  d.remoteOnly.forEach((c,id)=>{if(!have.has(id)&&!isTombstoned(deletedRecords,'compositions',id,recordStamp(c)))list.push(c);});
+  const out={...data,compositions:list};
+  if(d.prices&&!Number(data.costsUpdatedAt)){out.costs=d.prices.costs;out.priceHistory=d.prices.priceHistory;}
+  return out;
+}
+function renderConcreteDispute(){
+  const box=document.getElementById('concreteDispute');if(!box)return;
+  const d=concreteDispute;box.classList.toggle('hidden',!d);if(!d){box.replaceChildren();return;}
+  const codes=m=>[...m.keys()].sort((a,b)=>a.localeCompare(b,'pt-PT',{numeric:true})).join(', '),parts=[];
+  if(d.changed.size)parts.push(['Com valores diferentes ('+d.changed.size+')',codes(d.changed)]);
+  if(d.localOnly.size)parts.push(['Só neste dispositivo ('+d.localOnly.size+')',codes(d.localOnly)]);
+  if(d.remoteOnly.size)parts.push(['Só na nuvem ('+d.remoteOnly.size+')',codes(d.remoteOnly)]);
+  if(d.prices)parts.push(['Preços dos materiais','diferentes']);
+  const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
+  const details=document.createElement('details');details.append(el('summary','Ver diferenças'));
+  parts.forEach(([t,v])=>{const row=el('div',t+': '+v,'sub');row.style.overflowWrap='anywhere';details.append(row);});
+  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:7px;flex-wrap:wrap;margin-top:10px';
+  [['concreteKeepLocal','Usar as deste dispositivo','local'],['concreteKeepCloud','Usar as da nuvem','cloud']].forEach(([id,label,choice])=>{const b=el('button',label,'secondary');b.type='button';b.id=id;b.onclick=()=>resolveConcreteDispute(choice);actions.append(b);});
+  box.replaceChildren(el('strong','As composições deste dispositivo são diferentes das que estão na nuvem'),el('div','Escolhe quais são as certas. Nada é alterado até escolheres.','sub'),details,actions);
+}
+async function resolveConcreteDispute(choice){
+  const d=concreteDispute;if(!d)return;
+  if(!confirm(choice==='local'?'As composições e os preços deste dispositivo passam a valer em todos os dispositivos, no lugar dos que estão na nuvem. Continuar?':'As composições e os preços em causa neste dispositivo são substituídos pelos da nuvem. Continuar?'))return;
+  if(concreteDispute!==d){renderConcreteDispute();return;}
+  trackChanges();
+  const now=Date.now(),id=c=>recordId('compositions',c),pending=c=>!recordStamp(c)&&d.localOnly.has(id(c)),changed=c=>{const o=d.changed.get(id(c));return !!o&&recordStamp(o)===recordStamp(c);};
+  if(choice==='local'){
+    concreteCompositions.forEach(c=>{if(pending(c)||changed(c))c.updatedAt=now;});
+    const have=new Set(concreteCompositions.map(id));
+    d.remoteOnly.forEach((c,code)=>{if(!have.has(code))(deletedRecords.compositions=deletedRecords.compositions||{})[code]=now;});saveDeletedRecords();
+    if(d.prices)try{localStorage.setItem(COSTS_UPDATED_KEY,String(now));}catch(e){}
+  }else{
+    const list=concreteCompositions.filter(c=>!pending(c)).map(c=>changed(c)?d.changed.get(id(c)):c),have=new Set(list.map(id));
+    d.remoteOnly.forEach((c,code)=>{if(!have.has(code)&&!isTombstoned(deletedRecords,'compositions',code,recordStamp(c)))list.push(c);});
+    const data={compositions:list};if(d.prices&&!Number(getConcreteBackup().costsUpdatedAt))Object.assign(data,d.prices);
+    applyConcreteBackup(data);
+  }
+  concreteDispute=null;resetChangeShadow();
+  try{localStorage.setItem(CONCRETE_KEY,JSON.stringify(concreteCompositions));}catch(e){console.error(e);}
+  renderConcrete();renderConcreteCosts();renderConcreteDispute();showCloudDetails();queueCloudSave();
+}
 function mergeSnapshots(remote,local){
   const rc=remote.concreteData||{},lc=local.concreteData||{},deleted=mergeDeleted(remote.deletedRecords,local.deletedRecords),concrete={};
   const out={...remote,deletedRecords:deleted};
@@ -792,10 +850,17 @@ function mergeSnapshots(remote,local){
     if(def.concrete)concrete[kind]=mergeRecords(kind,rc[kind],lc[kind],deleted);
     else out[kind]=mergeRecords(kind,remote[kind],local[kind],deleted);
   });
-  concrete.compositions=mergeCompositions(rc,lc,deleted);
+  const {list,dispute}=mergeCompositions(rc,lc,deleted);concrete.compositions=list;
   concrete.compositionsUpdatedAt=Math.max(Number(rc.compositionsUpdatedAt)||0,Number(lc.compositionsUpdatedAt)||0);
-  const prices=costsStamp(lc)>costsStamp(rc)?lc:rc;
-  concrete.costs=prices.costs;concrete.priceHistory=prices.priceHistory;concrete.costsUpdatedAt=prices.costsUpdatedAt||0;
+  // Preços: vencem os alterados há menos tempo. Se nenhum lado tiver data e forem diferentes, o utilizador escolhe.
+  const rs=Number(rc.costsUpdatedAt)||0,ls=Number(lc.costsUpdatedAt)||0,undecided=rs===0&&ls===0&&hasPrices(rc)&&hasPrices(lc)&&pricesContent(rc)!==pricesContent(lc);
+  const prices=ls>rs||(ls===rs&&!hasPrices(rc)&&hasPrices(lc))||undecided?lc:rc;
+  concrete.costs=prices.costs;concrete.priceHistory=prices.priceHistory;
+  concrete.costsUpdatedAt=Math.max(rs,ls)||(prices===lc&&hasPrices(lc)&&!undecided?1:0);
+  if(undecided)dispute.prices={costs:rc.costs,priceHistory:rc.priceHistory};
+  concreteDispute=dispute.changed.size||dispute.localOnly.size||dispute.remoteOnly.size||dispute.prices?dispute:null;
+  const selR=rc.selection||{},selL=lc.selection||{};
+  concrete.selection=(Number(selL.updatedAt)||0)>(Number(selR.updatedAt)||0)?selL:(selR.updatedAt?selR:selL);
   out.concreteData=concrete;
   out.calendarDeletionOverrides=mergeStampMaps(remote.calendarDeletionOverrides,local.calendarDeletionOverrides);
   out.calendarEvents=mergeRecords('calendarEvents',remote.calendarEvents,local.calendarEvents,{}).filter(ev=>!calendarEventDeleted(ev,out.calendarDeletionOverrides));
@@ -807,7 +872,7 @@ function snapshotSignature(s){
   const c=s.concreteData||{},parts=[];
   Object.entries(SYNC_KINDS).forEach(([kind,def])=>{const list=(def.concrete?c[kind]:s[kind])||[];parts.push(kind+list.map(r=>recordId(kind,r)+'@'+recordStamp(r)).sort().join());});
   parts.push((s.calendarEvents||[]).filter(e=>!e.sourceKey).map(e=>e.id+'@'+recordStamp(e)).sort().join());
-  parts.push(Object.entries(s.deletedRecords||{}).flatMap(([k,m])=>Object.keys(m).map(id=>k+id)).sort().join(),Object.keys(s.calendarDeletionOverrides||{}).sort().join(),String(c.costsUpdatedAt||0));
+  parts.push(Object.entries(s.deletedRecords||{}).flatMap(([k,m])=>Object.keys(m).map(id=>k+id)).sort().join(),Object.keys(s.calendarDeletionOverrides||{}).sort().join(),String(c.costsUpdatedAt||0),String(c.selection?.updatedAt||0));
   return parts.join('|');
 }
 
@@ -843,7 +908,7 @@ function cloudSynced(){
 }
 function showCloudDetails(){
   const el=document.getElementById('cloudDetails');if(!el)return;
-  el.textContent=(cloudUser?'Conta '+(cloudUser.email||'')+' · '+maintenanceRecords.length+' manutenções · '+tasks.length+' tarefas · '+breakdownRecords.length+' avarias · '+(attachmentNote?attachmentNote+' · ':''):'')+'Versão '+APP_VERSION;
+  el.textContent=(cloudUser?'Conta '+(cloudUser.email||'')+' · '+maintenanceRecords.length+' manutenções · '+tasks.length+' tarefas · '+breakdownRecords.length+' avarias · '+concreteCompositions.length+' composições · '+studyArchive.length+' estudos · '+(attachmentNote?attachmentNote+' · ':''):'')+'Versão '+APP_VERSION;
 }
 function showCloudSession(on){
   document.getElementById('cloudLoginForm').classList.toggle('hidden',on);
@@ -859,7 +924,7 @@ async function readCloudRow(columns){
 async function absorbCloudRow(row){
   trackChanges();
   const remote=row.dados,merged=mergeSnapshots(remote,currentBackup());
-  applyBackup(merged);
+  applyBackup(merged);renderConcreteDispute();
   cloudLastAppliedAt=row.updated_at||null;
   cloudPdfs=Array.isArray(remote.manualPdfs)?remote.manualPdfs:[];cloudInline=inlinePhotos(remote);
   const gone=deletedRecords.pdfs||{},keys=new Set(cloudPdfs.map(pdfSyncKey));
@@ -871,7 +936,7 @@ async function absorbCloudRow(row){
   }
   // Uma cópia com anexos lá dentro (até à v46) é logo substituída por uma leve; tenta-se uma vez por abertura.
   const heavy=!migrationTried&&(cloudInline.size>0||cloudPdfs.some(p=>p&&p.dataUrl));
-  return heavy||pdfsChanged||snapshotSignature(merged)!==snapshotSignature(remote);
+  return heavy||pdfsChanged||snapshotSignature({...merged,concreteData:cloudConcrete(merged.concreteData)})!==snapshotSignature(remote);
 }
 
 // --- Anexos na nuvem: a linha principal só leva textos e referências; cada fotografia ou PDF segue à parte,
@@ -892,7 +957,7 @@ function photoRef(p){
   if(typeof p==='string')return {__ref:hash};
   const {data:_,...rest}=p;return {...rest,__ref:hash};
 }
-function resetCloudAttachments(){cloudAttachments=null;cloudInline=new Map();cloudPdfs=[];migrationTried=false;attachmentNote='';}
+function resetCloudAttachments(){cloudAttachments=null;cloudInline=new Map();cloudPdfs=[];migrationTried=false;attachmentNote='';concreteDispute=null;renderConcreteDispute();}
 async function listCloudAttachments(){
   const ids=new Set();
   for(let from=0;;from+=1000){
@@ -998,6 +1063,7 @@ async function writeCloudSnapshot(){
       if(!cloudAttachments)await listCloudAttachments();
       await migrateInlineAttachments();
       const manualPdfs=await pdfIndex(),snapshot={...currentBackup(),manualPdfs};
+      snapshot.concreteData=cloudConcrete(snapshot.concreteData);
       PHOTO_KINDS.forEach(k=>{snapshot[k]=snapshot[k].map(r=>Array.isArray(r.photos)?{...r,photos:r.photos.map(photoRef)}:r);});
       cloudStatus('A enviar os textos para a nuvem…');
       const snapshotAt=new Date().toISOString(),values={dados:snapshot,updated_at:snapshotAt};
@@ -1382,7 +1448,7 @@ $('importFile').addEventListener('change',async e=>{
       const concrete={...parsed.concreteData};
       Object.entries(SYNC_KINDS).forEach(([kind,def])=>{if(def.concrete&&Array.isArray(concrete[kind]))concrete[kind]=concrete[kind].map(r=>({...r,updatedAt:def.iso?(r.updatedAt||new Date(now).toISOString()):now}));});
       if(!(concrete.compositions||[]).length)delete concrete.compositions;
-      concrete.compositionsUpdatedAt=now;concrete.costsUpdatedAt=now;
+      concrete.compositionsUpdatedAt=now;concrete.costsUpdatedAt=now;if(concrete.selection)concrete.selection={...concrete.selection,updatedAt:now};
       applyConcreteBackup(concrete);
     }
     if(Array.isArray(parsed.manualPdfs))await window.restradasManualLibrary.importAll(parsed.manualPdfs,true);
@@ -1897,12 +1963,15 @@ const CONCRETE_DEFAULT_COSTS={cementII:0,cementI:0,filler:0,sandFine:0,sandMediu
 function usualValue(field){const counts=new Map();concreteCompositions.forEach(c=>{const v=Number(c[field]);if(Number.isFinite(v)&&c[field]!=null)counts.set(v,(counts.get(v)||0)+1);});return [...counts].sort((a,b)=>b[1]-a[1])[0]?.[0]??0;}
 function fillCommercialDefaults(){[['concreteBulkMargin','margin'],['concreteBulkTransport','transport'],['simMargin','margin'],['simTransport','transport']].forEach(([id,field])=>{const el=$(id);if(!el||document.activeElement===el||!concreteCompositions.length||(el.value!==''&&el.value!==el.dataset.auto))return;el.value=el.dataset.auto=String(usualValue(field));});}
 let concreteCompositions=[], concreteCosts={...CONCRETE_DEFAULT_COSTS}, concreteEditingCode=null, concreteSimulatorDraft=null;
-const CONCRETE_SELECTION_KEY='restradasBetaoSelecionadosV1';
+const CONCRETE_SELECTION_KEY='restradasBetaoSelecionadosV1',CONCRETE_SELECTION_UPDATED_KEY='restradasBetaoSelecaoAtualizadaEmV1';
 let concreteSelectedCodes=new Set();
 let concreteSelectedOnly=false;
 try{concreteSelectedOnly=localStorage.getItem('restradasBetaoMostrarSelecionadosV1')==='1';}catch(e){}
 try{const savedSelection=JSON.parse(localStorage.getItem(CONCRETE_SELECTION_KEY)||'[]');if(Array.isArray(savedSelection))concreteSelectedCodes=new Set(savedSelection.map(String));}catch(e){}
-function saveConcreteSelection(){try{localStorage.setItem(CONCRETE_SELECTION_KEY,JSON.stringify([...concreteSelectedCodes]));}catch(e){}}
+let concreteSelectionAt=0;try{concreteSelectionAt=Number(localStorage.getItem(CONCRETE_SELECTION_UPDATED_KEY))||(concreteSelectedCodes.size?1:0);}catch(e){}
+function storeConcreteSelection(){try{localStorage.setItem(CONCRETE_SELECTION_KEY,JSON.stringify([...concreteSelectedCodes]));localStorage.setItem('restradasBetaoMostrarSelecionadosV1',concreteSelectedOnly?'1':'0');localStorage.setItem(CONCRETE_SELECTION_UPDATED_KEY,String(concreteSelectionAt));}catch(e){}}
+// Os vistos e o filtro "apenas os betões com visto" são iguais em todos os dispositivos.
+function saveConcreteSelection(){concreteSelectionAt=Math.max(Date.now(),concreteSelectionAt+1);storeConcreteSelection();queueCloudSave();}
 const concreteMaterialMeta=[
  ['sandFine','Areia fina 0/2','kg/m³','€/kg'],['sandMedium','Areia média 0/4','kg/m³','€/kg'],
  ['gravel410','Brita 4/10','kg/m³','€/kg'],['gravel814','Brita 8/14','kg/m³','€/kg'],['gravel1122','Brita 11/22','kg/m³','€/kg'],
@@ -1911,7 +1980,7 @@ const concreteMaterialMeta=[
  ['serenis','Chryso SERENIS','kg/m³','€/kg'],['plast700','Chryso Plast 700','kg/m³','€/kg'],
  ['optima88','Chryso Optima 88','kg/m³','€/kg'],['tard33','Chryso TARD33','kg/m³','€/kg']
 ];
-function getConcreteBackup(){return {compositions:concreteCompositions,compositionsUpdatedAt:(()=>{try{return Number(localStorage.getItem(CONCRETE_DATA_UPDATED_KEY))||0}catch(e){return 0}})(),costs:concreteCosts,priceHistory:concretePriceHistory,costsUpdatedAt:(()=>{try{return Number(localStorage.getItem(COSTS_UPDATED_KEY))||0}catch(e){return 0}})(),extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[]),studyArchive:(typeof studyArchive!=='undefined'?studyArchive:[]),studyManualCompositions:(typeof studyManualCompositions!=='undefined'?studyManualCompositions:[]),simulatorArchive:(typeof simulatorArchive!=='undefined'?simulatorArchive:[])};}
+function getConcreteBackup(){return {selection:{codes:[...concreteSelectedCodes],only:concreteSelectedOnly,updatedAt:concreteSelectionAt},compositions:concreteCompositions,compositionsUpdatedAt:(()=>{try{return Number(localStorage.getItem(CONCRETE_DATA_UPDATED_KEY))||0}catch(e){return 0}})(),costs:concreteCosts,priceHistory:concretePriceHistory,costsUpdatedAt:(()=>{try{return Number(localStorage.getItem(COSTS_UPDATED_KEY))||0}catch(e){return 0}})(),extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[]),studyArchive:(typeof studyArchive!=='undefined'?studyArchive:[]),studyManualCompositions:(typeof studyManualCompositions!=='undefined'?studyManualCompositions:[]),simulatorArchive:(typeof simulatorArchive!=='undefined'?simulatorArchive:[])};}
 function applyConcreteBackup(data){
   if(Array.isArray(data.planningRecords)&&typeof planningRecords!=='undefined'){planningRecords=data.planningRecords;try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));}catch(e){}}
   if(Array.isArray(data.planningClients)&&typeof planningClients!=='undefined'){planningClients=data.planningClients;try{localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){}}
@@ -1919,6 +1988,7 @@ function applyConcreteBackup(data){
   if(Array.isArray(data.studyManualCompositions)&&typeof studyManualCompositions!=='undefined'){studyManualCompositions=data.studyManualCompositions;try{localStorage.setItem(STUDY_MANUAL_COMPOSITIONS_KEY,JSON.stringify(studyManualCompositions));}catch(e){console.error('Não foi possível guardar as composições manuais sincronizadas:',e)}if(typeof studyRenderPicker==='function')studyRenderPicker();}
   // Os dados recebidos já vêm juntos com os locais (mergeSnapshots); aqui só são aplicados.
   if(Array.isArray(data.simulatorArchive)){simulatorArchive=data.simulatorArchive;try{localStorage.setItem(SIMULATOR_ARCHIVE_KEY,JSON.stringify(simulatorArchive));}catch(e){}renderSimulatorArchive();}
+  if(data.selection&&Array.isArray(data.selection.codes)&&Number(data.selection.updatedAt)>concreteSelectionAt){concreteSelectedCodes=new Set(data.selection.codes.map(String));concreteSelectedOnly=!!data.selection.only;concreteSelectionAt=Number(data.selection.updatedAt);storeConcreteSelection();}
   if(Array.isArray(data.compositions)){concreteCompositions=data.compositions;try{if(Number(data.compositionsUpdatedAt))localStorage.setItem(CONCRETE_DATA_UPDATED_KEY,String(data.compositionsUpdatedAt))}catch(e){}}
   if(data.costs&&typeof data.costs==='object'&&Object.values(data.costs).some(v=>Number(v)>0)){
     concreteCosts={...CONCRETE_DEFAULT_COSTS,...data.costs};
@@ -3071,8 +3141,8 @@ studyRenderArchive();
 ['studyClientName','studyWorkName'].forEach(id=>{const el=$(id);if(el)el.value='';try{localStorage.removeItem('restradasStudy_'+id);}catch(e){}});
 
 $('concreteSearch').addEventListener('input',renderConcrete);$('concreteReferenceFilter').addEventListener('input',renderConcrete);
-$('concreteToggleSelectedView').addEventListener('click',()=>{if(!concreteSelectedOnly&&concreteSelectedCodes.size===0){alert('Assinala primeiro pelo menos um betão que pretendes manter na lista.');return;}concreteSelectedOnly=!concreteSelectedOnly;try{localStorage.setItem('restradasBetaoMostrarSelecionadosV1',concreteSelectedOnly?'1':'0')}catch(e){}renderConcrete()});
-$('concreteClearSelection').addEventListener('click',()=>{concreteSelectedCodes.clear();concreteSelectedOnly=false;try{localStorage.setItem('restradasBetaoMostrarSelecionadosV1','0')}catch(e){}saveConcreteSelection();renderConcrete()});
+$('concreteToggleSelectedView').addEventListener('click',()=>{if(!concreteSelectedOnly&&concreteSelectedCodes.size===0){alert('Assinala primeiro pelo menos um betão que pretendes manter na lista.');return;}concreteSelectedOnly=!concreteSelectedOnly;saveConcreteSelection();renderConcrete()});
+$('concreteClearSelection').addEventListener('click',()=>{concreteSelectedCodes.clear();concreteSelectedOnly=false;saveConcreteSelection();renderConcrete()});
 $('concreteApplyBulkValues').addEventListener('click',()=>{const marginEl=$('concreteBulkMargin'),transportEl=$('concreteBulkTransport');const margin=Number(marginEl.value),transport=Number(transportEl.value);if(marginEl.value.trim()===''||transportEl.value.trim()===''||!Number.isFinite(margin)||!Number.isFinite(transport)||margin<0||transport<0){alert('Indica uma margem e um transporte válidos, iguais ou superiores a zero.');return;}if(!confirm(`Aplicar a margem de ${num(margin,2)}% e o transporte de ${euro(transport)}/m³ a TODAS as ${concreteCompositions.length} composições? Os valores individuais atuais serão substituídos.`))return;concreteCompositions.forEach(c=>{c.margin=margin;c.transport=transport});saveConcreteData();alert(`Margem de ${num(margin,2)}% e transporte de ${euro(transport)}/m³ aplicados a todas as composições.`);});
 $('concreteResetDefaults').addEventListener('click',()=>{const margin=usualValue('margin'),transport=usualValue('transport');if(!confirm(`Repor a margem de ${num(margin,2)}% e o transporte de ${euro(transport)}/m³ (os valores mais usados na lista) em TODAS as composições? Os valores individuais atuais serão substituídos.`))return;$('concreteBulkMargin').value=String(margin);$('concreteBulkTransport').value=String(transport);concreteCompositions.forEach(c=>{c.margin=margin;c.transport=transport});saveConcreteData();alert('Valores predefinidos aplicados a todas as composições.');});
 $('concreteSaveCosts').onclick=()=>{
