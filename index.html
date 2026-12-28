@@ -1448,7 +1448,7 @@ function renderRecords(kind){
     if(isM&&r.status==='Realizada'&&nextMaintenanceDate){
       const nextLine=document.createElement('div');
       nextLine.className='maintenance-next-date';
-      nextLine.style.cssText='display:block!important;visibility:visible!important;margin-top:14px;padding:14px 16px;border:1px solid #8bc5a5;border-left:7px solid #16834a;border-radius:10px;background:#edf8f1;color:#14532d;font-size:1.2rem;font-weight:800;line-height:1.5';
+      nextLine.style.cssText='display:block!important;visibility:visible!important;margin-top:14px;padding:14px 16px;border:1px solid #8bc5a5;border-left:7px solid #16834a;border-radius:10px;background:#edf8f1;color:#14532d;font-size:.8rem;font-weight:800;line-height:1.5';
       nextLine.textContent='PRÓXIMA MANUTENÇÃO PREVISTA: '+dateLabel(nextMaintenanceDate)+' · AVISO '+(Number(r.reminder||0)?Number(r.reminder)+' DIAS ANTES':'DESATIVADO');
       content.append(nextLine);
     }
