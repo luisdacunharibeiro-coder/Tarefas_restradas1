@@ -48,7 +48,7 @@ button{font:inherit;cursor:pointer}.primary{border:0;background:var(--green);col
 .photo-wrap{display:flex;flex-direction:column;gap:4px;align-items:flex-start}.photo-preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.photo-thumb{width:86px;height:86px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}.photo-count{font-size:12px;color:var(--muted);margin-top:6px}
 
 /* Lista de composições: scroll controlado por eixo e referência fixa */
-.concrete-composition-scroller{overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-gutter:stable;}
+.concrete-composition-scroller{overflow:auto;overscroll-behavior:contain auto;touch-action:pan-x pan-y;scrollbar-gutter:stable;}
 .concrete-composition-scroller table th,.concrete-composition-scroller table td{background-clip:padding-box;}
 .concrete-composition-scroller table thead th{position:sticky;top:0;background:#eef4f0;z-index:5;}
 .concrete-composition-scroller table th:nth-child(1),.concrete-composition-scroller table td:nth-child(1){position:sticky;left:0;z-index:3;background:#fff;}
@@ -65,7 +65,11 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
 
 
 /* Lista de composições: manter o formato original de tabela também no telemóvel, com deslocamento horizontal */
-.concrete-composition-scroller{overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;}
+.concrete-composition-scroller{-webkit-overflow-scrolling:touch;}
+/* A lista usa a altura livre do ecrã; por baixo fica a posição e o atalho para voltar ao início. */
+#concreteCompositionScroller{max-height:650px;max-height:max(240px,calc(100dvh - 168px));}
+.concrete-list-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;padding-top:6px}
+.concrete-list-foot button{margin:0;padding:8px 12px;font-size:12px}
 @media (max-width:700px){
   #concreteSimulatorTab .formgrid{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important;width:100%!important}
   #concreteSimulatorTab .formgrid>div,#concreteSimulatorTab .formgrid .full{grid-column:1/-1!important;min-width:0!important;width:100%!important}
@@ -74,13 +78,23 @@ body.concrete-focus #concretePanel>.panelhead{position:sticky;top:0;z-index:20;b
   #simMaterialFields>div{min-width:0!important;width:100%!important}
   #simCustomMaterialRows>div{grid-template-columns:minmax(0,1fr)!important}
   #concreteSimulatorTab button{min-height:44px;white-space:normal}
-  #concreteCompositionScroller{max-height:65vh!important;overflow:auto!important;border:1px solid var(--line)!important;border-radius:12px!important}
+  #concreteCompositionScroller{max-height:65vh;max-height:max(240px,calc(100dvh - 186px));overflow:auto!important;border:1px solid var(--line)!important;border-radius:12px!important}
   #concreteCompositionScroller table{display:table!important;width:100%!important;min-width:910px!important;table-layout:fixed!important;border-collapse:separate!important}
   #concreteCompositionScroller thead{display:table-header-group!important}
   #concreteCompositionScroller tbody{display:table-row-group!important}
   #concreteCompositionScroller tbody tr{display:table-row!important;margin:0!important;padding:0!important;border-radius:0!important;box-shadow:none!important}
   #concreteCompositionScroller tbody td{display:table-cell!important;position:static!important;left:auto!important;width:auto!important;max-width:none!important;white-space:nowrap!important;padding:8px!important;border-bottom:1px solid var(--line)!important;background:#fff!important}
-  #concreteCompositionScroller tbody td:nth-child(3){white-space:normal!important;min-width:300px!important}
+  #concreteCompositionScroller tbody td:nth-child(3){white-space:normal!important}
+  /* O visto e a referência ficam sempre à vista ao deslizar para o lado. */
+  .concrete-composition-scroller table th,.concrete-composition-scroller table td{box-sizing:border-box}
+  .concrete-composition-scroller table th:nth-child(1){width:38px!important;padding:8px 2px!important;font-size:10px}
+  .concrete-composition-scroller table th:nth-child(2){width:92px!important;padding:8px 4px!important}
+  .concrete-composition-scroller table th:nth-child(3){width:310px!important}
+  .concrete-composition-scroller table tbody tr td:nth-child(1):not([colspan]){position:sticky!important;left:0!important;padding:8px 2px!important}
+  .concrete-composition-scroller table tbody tr td:nth-child(2){width:auto!important;padding:8px 4px!important;overflow-wrap:anywhere;white-space:normal!important}
+  #concreteCompositionScroller table tbody tr td:nth-child(1):not([colspan]){position:sticky!important;left:0!important;padding:8px 2px!important}
+  #concreteCompositionScroller table tbody tr td:nth-child(2){position:sticky!important;left:38px!important;padding:8px 4px!important;white-space:normal!important}
+  .concrete-composition-scroller table th:nth-child(2),.concrete-composition-scroller table td:nth-child(2){left:38px}
 }
 /* Na tabela da proposta, o nome do betão fica sempre à vista ao deslizar para o lado. */
 #proposalTable th:nth-child(2),#proposalTable td:nth-child(2){position:sticky;left:0;z-index:1;background:#fff;width:190px;min-width:190px;overflow-wrap:anywhere;box-shadow:1px 0 0 #e0e7e3}
@@ -450,13 +464,14 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
       <div class="sub" style="margin:8px 0">A importação utiliza automaticamente a folha com a data mais recente no Excel. Os preços e os custos operacionais podem ser editados no separador “Preços dos materiais”.</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0"><div id="concreteSelectionStatus" class="sub">Modo lista completa: assinala os betões que queres e depois clica em “Mostrar apenas os betões com visto”.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="primary" id="concreteAddNewComposition">+ Adicionar composição nova</button><button type="button" class="secondary" id="concreteToggleSelectedView">Mostrar apenas os betões com visto</button><button type="button" class="secondary" id="concreteClearSelection">Limpar todos os vistos</button></div></div>
       <div id="concreteSummary" class="breakdown-summary"></div>
-      <div id="concreteCompositionScroller" class="concrete-composition-scroller" style="max-height:650px;border:1px solid var(--line);border-radius:12px">
+      <div id="concreteCompositionScroller" class="concrete-composition-scroller" style="border:1px solid var(--line);border-radius:12px">
         <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px;min-width:910px;table-layout:fixed">
           <thead style="position:sticky;top:0;background:#eef4f0;z-index:5"><tr>
             <th style="padding:8px;text-align:center;width:42px">Visto</th><th style="padding:8px;text-align:left;width:115px">Referência</th><th style="padding:8px;text-align:left;width:360px">Nome da composição</th><th style="padding:8px;text-align:right;width:105px">Custo produção</th><th style="padding:6px;text-align:right;width:62px">Margem</th><th style="padding:6px;text-align:right;width:72px">Transporte</th><th style="padding:8px;text-align:right;width:110px">Preço venda €/m³</th><th style="padding:8px;width:250px">PDF / envio</th>
           </tr></thead><tbody id="concreteRows"></tbody>
         </table>
       </div>
+      <div class="concrete-list-foot"><span class="sub" id="concreteListPosition"></span><button type="button" class="secondary" id="concreteListTop">↑ Início e filtros</button></div>
       <div id="concreteEditPanel" class="panel hidden" style="margin-top:14px;background:#f8fbf9">
         <div class="panelhead"><div><h2 id="concreteEditTitle">Editar composição</h2><div class="sub">Margem e transporte individuais; materiais extra por composição</div></div><button class="secondary" id="concreteEditClose">Fechar</button></div>
         <div class="formgrid">
@@ -632,7 +647,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v54';
+const APP_VERSION='v55';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -2129,6 +2144,16 @@ function concreteBreakdown(c){
   return safe.startsWith('Custo total de produção:') ? `<strong>${safe}</strong>` : safe;
  }).join('<br>');
 }
+// Mostra que composições estão à vista na lista, por exemplo "A ver 23 a 31 de 238".
+function updateConcreteListPosition(){
+ const box=$('concreteCompositionScroller'),label=$('concreteListPosition');if(!box||!label)return;
+ const rows=[...$('concreteRows').rows].filter(r=>r.cells.length>1);
+ if(!rows.length||!box.clientHeight){label.textContent='';return;}
+ const area=box.getBoundingClientRect(),top=box.querySelector('thead').getBoundingClientRect().bottom;
+ let first=0,last=0;
+ rows.forEach((r,i)=>{const b=r.getBoundingClientRect(),middle=(b.top+b.bottom)/2;if(middle>=top&&middle<=area.bottom){if(!first)first=i+1;last=i+1;}});
+ label.textContent=first?`A ver ${first} a ${last} de ${rows.length}`:`${rows.length} composições`;
+}
 function renderConcrete(){
  const q=($('concreteSearch')?.value||'').trim().toLocaleLowerCase('pt-PT');
  const ref=($('concreteReferenceFilter')?.value||'').trim().toLocaleLowerCase('pt-PT');
@@ -2160,6 +2185,7 @@ function renderConcrete(){
   const action=document.createElement('td');action.style.cssText='padding:6px 4px;min-width:250px';const actionLine=document.createElement('div');actionLine.style.cssText='display:flex;align-items:center;justify-content:flex-start;gap:3px;flex-wrap:nowrap;white-space:nowrap';const pdf=makeMiniAction('PDF dosagens',()=>exportCompositionSheet(c,'download'));const wa=makeMiniAction('WhatsApp',()=>exportCompositionSheet(c,'whatsapp'));const em=makeMiniAction('Email',()=>exportCompositionSheet(c,'email'));[pdf,wa,em].forEach(btn=>{btn.style.cssText='flex:0 0 auto;margin:0;padding:6px 7px;font-size:10px;white-space:nowrap';actionLine.append(btn)});action.append(actionLine);
   tr.append(checkCell,referenceCell,nameCell,cost,margin,transport,price,action);tbody.append(tr);
  });
+ updateConcreteListPosition();
  const summary=$('concreteSummary');summary.innerHTML='';
  const avg=concreteCompositions.length?concreteCompositions.reduce((s,c)=>s+concreteRawCost(c).total,0)/concreteCompositions.length:0;
  const high=concreteCompositions.reduce((s,c)=>Math.max(s,concreteSalePrice(c)),0);
@@ -3374,7 +3400,11 @@ $('studySendEmail').addEventListener('click',()=>renderConcreteStudyPdf('email')
 studyRenderArchive();
 ['studyClientName','studyWorkName'].forEach(id=>{const el=$(id);if(el)el.value='';try{localStorage.removeItem('restradasStudy_'+id);}catch(e){}});
 
-$('concreteSearch').addEventListener('input',renderConcrete);$('concreteReferenceFilter').addEventListener('input',renderConcrete);
+['concreteSearch','concreteReferenceFilter'].forEach(id=>$(id).addEventListener('input',()=>{$('concreteCompositionScroller').scrollTop=0;renderConcrete();}));
+let concretePositionFrame=0;
+const queueConcretePosition=()=>{if(!concretePositionFrame)concretePositionFrame=requestAnimationFrame(()=>{concretePositionFrame=0;updateConcreteListPosition();});};
+$('concreteCompositionScroller').addEventListener('scroll',queueConcretePosition,{passive:true});window.addEventListener('resize',queueConcretePosition);
+$('concreteListTop').onclick=()=>{$('concreteCompositionScroller').scrollTo({top:0,left:0});$('concreteReferenceFilter').scrollIntoView({behavior:'smooth',block:'center'});};
 $('concreteToggleSelectedView').addEventListener('click',()=>{if(!concreteSelectedOnly&&concreteSelectedCodes.size===0){alert('Assinala primeiro pelo menos um betão que pretendes manter na lista.');return;}concreteSelectedOnly=!concreteSelectedOnly;saveConcreteSelection();renderConcrete()});
 $('concreteClearSelection').addEventListener('click',()=>{concreteSelectedCodes.clear();concreteSelectedOnly=false;saveConcreteSelection();renderConcrete()});
 $('concreteApplyBulkValues').addEventListener('click',()=>{const marginEl=$('concreteBulkMargin'),transportEl=$('concreteBulkTransport');const margin=Number(marginEl.value),transport=Number(transportEl.value);if(marginEl.value.trim()===''||transportEl.value.trim()===''||!Number.isFinite(margin)||!Number.isFinite(transport)||margin<0||transport<0){alert('Indica uma margem e um transporte válidos, iguais ou superiores a zero.');return;}if(!confirm(`Aplicar a margem de ${num(margin,2)}% e o transporte de ${euro(transport)}/m³ a TODAS as ${concreteCompositions.length} composições? Os valores individuais atuais serão substituídos.`))return;concreteCompositions.forEach(c=>{c.margin=margin;c.transport=transport});saveConcreteData();alert(`Margem de ${num(margin,2)}% e transporte de ${euro(transport)}/m³ aplicados a todas as composições.`);});
