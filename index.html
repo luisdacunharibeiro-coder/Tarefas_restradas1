@@ -632,7 +632,7 @@ function cloudFetch(url,options={}){
   if(options.signal){if(options.signal.aborted)abort();else options.signal.addEventListener('abort',abort);}
   return fetch(url,{...options,signal:control.signal}).finally(()=>clearTimeout(timer));
 }
-const APP_VERSION='v53';
+const APP_VERSION='v54';
 const supabaseClient=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:cloudFetch}}):{auth:offlineAuth,removeChannel(){}};
 let cloudUser=null, cloudReady=false, cloudSaveTimer=null, cloudWriteChain=Promise.resolve();
 const cloudStatus=(message)=>{const el=document.getElementById("cloudStatus");if(el)el.textContent=message};
@@ -1696,19 +1696,16 @@ function renderRecords(kind){
   $(isM?'maintenanceCount':'calibrationCount').textContent=records.length+' '+(records.length===1?'registo':'registos');
   list.innerHTML='';
   if(!records.length){list.innerHTML='<div class="empty"><strong>Sem registos ainda</strong>Preenche o formulário acima para adicionar o primeiro registo.</div>';return}
-  // Manutenções: primeiro as realizadas, da data de realização mais recente para a mais antiga;
-  // depois as que estão por realizar, da data prevista mais próxima para a mais distante.
+  // Manutenções: uma só ordem para todos os estados, da data mais recente para a mais antiga.
   // Na mesma data, aparece primeiro a última acrescentada (o id começa pela hora de criação).
   // Calibrações/ensaios: pela próxima data prevista, da mais próxima para a mais distante.
   // Registos sem data ficam no fim.
   records.sort((a,b)=>{
-    const doneA=isM&&a.status==='Realizada', doneB=isM&&b.status==='Realizada';
-    if(doneA!==doneB)return doneA?-1:1;
     const dateA=(isM?a.date:a.next)||'', dateB=(isM?b.date:b.next)||'';
     if(dateA!==dateB){
       if(!dateA)return 1;
       if(!dateB)return -1;
-      return doneA?dateB.localeCompare(dateA):dateA.localeCompare(dateB);
+      return isM?dateB.localeCompare(dateA):dateA.localeCompare(dateB);
     }
     return isM?String(b.id).localeCompare(String(a.id)):0;
   });
@@ -1738,6 +1735,7 @@ function renderRecords(kind){
     const actions=document.createElement('div');actions.className='taskactions';
     const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>fillRecordForm(kind,r);
     actions.append(edit);
+    if(isM){const copy=document.createElement('button');copy.className='secondary';copy.textContent='Duplicar';copy.onclick=()=>duplicateMaintenance(r);actions.append(copy)}
     if(!isM){
       const whatsapp=document.createElement('button');whatsapp.className='secondary';whatsapp.textContent='Enviar WhatsApp';whatsapp.onclick=()=>sendCalibrationReminder(r,'whatsapp');
       const email=document.createElement('button');email.className='secondary';email.textContent='Enviar email';email.onclick=()=>sendCalibrationReminder(r,'email');
@@ -1755,8 +1753,15 @@ function fillRecordForm(kind,r){
   if(isM)updateMaintenanceDateLabel();
   $(prefix+'Save').textContent='Guardar alterações';
   $(prefix+'Form').classList.remove('hidden');$('toggle'+prefix.charAt(0).toUpperCase()+prefix.slice(1)+'Form').textContent='Ocultar formulário';$('toggle'+prefix.charAt(0).toUpperCase()+prefix.slice(1)+'Form').setAttribute('aria-expanded','true');
-  $(prefix+'Cancel').classList.remove('hidden');
+  $(prefix+'Cancel').textContent='Cancelar edição';$(prefix+'Cancel').classList.remove('hidden');
   $(prefix+'Panel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+// Duplicar: abre o formulário preenchido como registo novo. Só fica guardado ao carregar em Guardar.
+// A data passa a hoje; a próxima data e os anexos pertencem ao registo original e ficam vazios.
+function duplicateMaintenance(r){
+  fillRecordForm('maintenance',{...r,id:'',date:localToday(),next:'',photos:[]});
+  $('maintenanceSave').textContent='Guardar manutenção';
+  $('maintenanceCancel').textContent='Cancelar duplicação';
 }
 function resetRecordForm(kind){
   const isM=kind==='maintenance', prefix=isM?'maintenance':'calibration';
@@ -1862,6 +1867,15 @@ function persistBreakdowns(){
 }
 function updateBreakdownRepairFields(){const yes=$('breakdownExternalRepair').value==='Sim';$('breakdownRepairFields').classList.toggle('hidden',!yes);$('breakdownRepairCompany').required=yes;$('breakdownRepairRequestDate').required=yes;if(!yes){$('breakdownRepairCompany').value='';$('breakdownRepairRequestDate').value='';$('breakdownRepairCompletionDate').value=''}}
 function resetBreakdownForm(){editingBreakdownId=null;breakdownExistingPhotos=[];$('breakdownForm').reset();$('breakdownPhotoPreview').innerHTML='';$('breakdownId').value='';$('breakdownDate').value=localToday();$('breakdownSeverity').value='Média';$('breakdownStatus').value='Por resolver';$('breakdownStopped').value='Sim';$('breakdownHours').value='0';$('breakdownExternalRepair').value='Não';$('breakdownRepairCompany').value='';$('breakdownRepairRequestDate').value='';$('breakdownRepairCompletionDate').value='';updateBreakdownRepairFields();$('breakdownSave').textContent='Guardar avaria';$('breakdownCancel').classList.add('hidden')}
+function fillBreakdownForm(r){editingBreakdownId=r.id;$('breakdownId').value=r.id;$('breakdownTitle').value=r.title;$('breakdownArea').value=r.area;$('breakdownEquipment').value=r.equipment;$('breakdownDate').value=r.date;$('breakdownSeverity').value=r.severity;$('breakdownStatus').value=r.status;$('breakdownStopped').value=r.stopped;$('breakdownHours').value=r.hours;$('breakdownExternalRepair').value=r.externalRepair?'Sim':'Não';$('breakdownRepairCompany').value=r.repairCompany||'';$('breakdownRepairRequestDate').value=r.repairRequestDate||'';$('breakdownRepairCompletionDate').value=r.repairCompletionDate||'';updateBreakdownRepairFields();$('breakdownNotes').value=r.notes||'';breakdownExistingPhotos=Array.isArray(r.photos)?r.photos.slice(0,4):[];$('breakdownPhotos').value='';renderBreakdownPhotoPreview();$('breakdownSave').textContent='Guardar alterações';$('breakdownForm').classList.remove('hidden');$('breakdownForm').style.display='';$('toggleBreakdownForm').textContent='Ocultar formulário';$('toggleBreakdownForm').setAttribute('aria-expanded','true');$('breakdownCancel').textContent='Cancelar edição';$('breakdownCancel').classList.remove('hidden');$('breakdownPanel').scrollIntoView({behavior:'smooth',block:'start'})}
+// Duplicar: abre o formulário preenchido como avaria nova. Só fica guardada ao carregar em Guardar.
+// Data de hoje e por resolver; horas de paragem, reparação externa e anexos são da avaria original e não passam.
+function duplicateBreakdown(r){
+  fillBreakdownForm({...r,id:'',date:localToday(),status:'Por resolver',hours:0,externalRepair:false,repairCompany:'',repairRequestDate:'',repairCompletionDate:'',photos:[]});
+  editingBreakdownId=null;
+  $('breakdownSave').textContent='Guardar avaria';
+  $('breakdownCancel').textContent='Cancelar duplicação';
+}
 function renderBreakdowns(){
  const home=$('homeBreakdownCounts');if(home){home.innerHTML='';['Pedreira','Betão','Outro'].forEach(area=>{const count=breakdownRecords.filter(r=>r.area===area&&r.status!=='Resolvida').length;const box=document.createElement('div');box.className='breakdown-stat';const strong=document.createElement('strong');strong.textContent=count;const span=document.createElement('span');span.textContent=area==='Betão'?'Central de Betão':area;box.append(strong,span);home.append(box)});const critical=breakdownRecords.filter(r=>r.status!=='Resolvida'&&(r.severity==='Crítica'||r.severity==='Alta'));const alert=$('homeBreakdownAlert');alert.textContent=critical.length?`⚠️ ${critical.length} avaria(s) crítica(s)/alta(s) por resolver.`:'Sem avarias críticas/altas em aberto.';alert.style.color=critical.length?'#b42318':'#68756f';}
  const summary=$('breakdownSummary');if(!summary)return;summary.innerHTML='';
@@ -1874,7 +1888,7 @@ function renderBreakdowns(){
  rows.forEach(r=>{const el=document.createElement('article');el.className='task record';const content=document.createElement('div');const top=document.createElement('div');top.className='tasktop';const title=document.createElement('div');title.className='tasktitle';title.textContent=r.title+' — '+r.equipment;const del=document.createElement('button');del.className='iconbtn';del.textContent='×';del.title='Apagar avaria';del.onclick=()=>{if(confirm('Queres apagar este registo de avaria?')){breakdownRecords=breakdownRecords.filter(x=>x.id!==r.id);persistBreakdowns()}};top.append(title,del);content.append(top);
  const chips=document.createElement('div');chips.className='chips';const area=document.createElement('span');area.className='chip '+(r.area==='Pedreira'?'area-pedreira':r.area==='Betão'?'area-betao':'area-outro');area.textContent=r.area==='Betão'?'Central de Betão':r.area;chips.append(area);
  [[r.status,r.status==='Resolvida'?'':'medium'],['Gravidade '+r.severity,(r.severity==='Crítica'||r.severity==='Alta')?'high':r.severity==='Média'?'medium':''],['Data · '+dateLabel(r.date),''],['Equipamento parado · '+r.stopped,r.stopped==='Sim'?'high':''],['Paragem · '+(Number(r.hours)||0)+' h','']].forEach(([v,c])=>{const chip=document.createElement('span');chip.className='chip '+c;chip.textContent=v;chips.append(chip)});content.append(chips);
- if(r.externalRepair){const repair=document.createElement('div');repair.className='tasknotes';const pending=!r.repairCompletionDate;repair.style.cssText='margin-top:10px;padding:10px 12px;border-left:4px solid '+(pending?'#d97706':'#16804a')+';background:'+(pending?'#fff7e8':'#edf8f1')+';border-radius:8px';repair.textContent='🔧 Reparação externa · '+(pending?'PENDENTE':'CONCLUÍDA')+' | Empresa: '+(r.repairCompany||'—')+' | Pedido: '+(r.repairRequestDate?dateLabel(r.repairRequestDate):'—')+' | Conclusão: '+(r.repairCompletionDate?dateLabel(r.repairCompletionDate):'Por concluir');content.append(repair)}if(r.notes){const notes=document.createElement('div');notes.className='tasknotes';notes.textContent=r.notes;content.append(notes)}if(Array.isArray(r.photos)&&r.photos.length){const photos=document.createElement('div');photos.className='photo-preview';r.photos.forEach((src,i)=>{if(attachmentMissing(src)){photos.append(missingAttachmentNote(src));return}if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.cssText='display:inline-block;padding:10px 14px;margin:4px;border:1px solid #d7e1dc;border-radius:8px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};photos.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia '+(i+1)+' da avaria';img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title='Fotografia da avaria'}};photos.append(img)}});content.append(photos)}const actions=document.createElement('div');actions.className='taskactions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>{editingBreakdownId=r.id;$('breakdownId').value=r.id;$('breakdownTitle').value=r.title;$('breakdownArea').value=r.area;$('breakdownEquipment').value=r.equipment;$('breakdownDate').value=r.date;$('breakdownSeverity').value=r.severity;$('breakdownStatus').value=r.status;$('breakdownStopped').value=r.stopped;$('breakdownHours').value=r.hours;$('breakdownExternalRepair').value=r.externalRepair?'Sim':'Não';$('breakdownRepairCompany').value=r.repairCompany||'';$('breakdownRepairRequestDate').value=r.repairRequestDate||'';$('breakdownRepairCompletionDate').value=r.repairCompletionDate||'';updateBreakdownRepairFields();$('breakdownNotes').value=r.notes||'';breakdownExistingPhotos=Array.isArray(r.photos)?r.photos.slice(0,4):[];$('breakdownPhotos').value='';renderBreakdownPhotoPreview();$('breakdownSave').textContent='Guardar alterações';$('breakdownForm').classList.remove('hidden');$('toggleBreakdownForm').textContent='Ocultar formulário';$('toggleBreakdownForm').setAttribute('aria-expanded','true');$('breakdownCancel').classList.remove('hidden');$('breakdownPanel').scrollIntoView({behavior:'smooth',block:'start'})};const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=r.status==='Resolvida'?'Reabrir':'Marcar resolvida';toggle.onclick=()=>{r.status=r.status==='Resolvida'?'Por resolver':'Resolvida';persistBreakdowns()};actions.append(edit,toggle);content.append(actions);el.append(content);list.append(el)});
+ if(r.externalRepair){const repair=document.createElement('div');repair.className='tasknotes';const pending=!r.repairCompletionDate;repair.style.cssText='margin-top:10px;padding:10px 12px;border-left:4px solid '+(pending?'#d97706':'#16804a')+';background:'+(pending?'#fff7e8':'#edf8f1')+';border-radius:8px';repair.textContent='🔧 Reparação externa · '+(pending?'PENDENTE':'CONCLUÍDA')+' | Empresa: '+(r.repairCompany||'—')+' | Pedido: '+(r.repairRequestDate?dateLabel(r.repairRequestDate):'—')+' | Conclusão: '+(r.repairCompletionDate?dateLabel(r.repairCompletionDate):'Por concluir');content.append(repair)}if(r.notes){const notes=document.createElement('div');notes.className='tasknotes';notes.textContent=r.notes;content.append(notes)}if(Array.isArray(r.photos)&&r.photos.length){const photos=document.createElement('div');photos.className='photo-preview';r.photos.forEach((src,i)=>{if(attachmentMissing(src)){photos.append(missingAttachmentNote(src));return}if(isPdfData(src)){const a=document.createElement('a');a.href='#';a.textContent='📄 '+attachmentName(src,i)+' — Abrir PDF';a.style.cssText='display:inline-block;padding:10px 14px;margin:4px;border:1px solid #d7e1dc;border-radius:8px';a.onclick=e=>{e.preventDefault();openPdfAttachment(src)};photos.append(a)}else{const img=document.createElement('img');img.src=src;img.className='photo-thumb';img.alt='Fotografia '+(i+1)+' da avaria';img.loading='lazy';img.title='Abrir fotografia';img.style.cursor='zoom-in';img.onclick=()=>{const w=window.open();if(w){w.document.write('<img src="'+src+'" style="max-width:100%;height:auto">');w.document.title='Fotografia da avaria'}};photos.append(img)}});content.append(photos)}const actions=document.createElement('div');actions.className='taskactions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar';edit.onclick=()=>fillBreakdownForm(r);const copy=document.createElement('button');copy.className='secondary';copy.textContent='Duplicar';copy.onclick=()=>duplicateBreakdown(r);const toggle=document.createElement('button');toggle.className='secondary';toggle.textContent=r.status==='Resolvida'?'Reabrir':'Marcar resolvida';toggle.onclick=()=>{r.status=r.status==='Resolvida'?'Por resolver':'Resolvida';persistBreakdowns()};actions.append(edit,copy,toggle);content.append(actions);el.append(content);list.append(el)});
 }
 $('toggleBreakdownForm').onclick=function(e){
   e.preventDefault();
