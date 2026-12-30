@@ -461,7 +461,7 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div><label for="concreteImportFile">Importar Excel de composições</label><input id="concreteImportFile" type="file" accept=".xlsx,.xls"></div>
         <div class="full"><label for="concreteExportCommercial"><input id="concreteExportCommercial" type="checkbox" style="width:auto;margin-right:8px;vertical-align:middle">Mostrar colunas de análise: margem, transporte, custo de produção e custo final</label><button type="button" class="secondary" id="concreteExportExcel" style="width:100%;margin-top:8px">Exportar Excel no layout original</button><div class="sub" style="margin-top:5px">Com o visto, acrescenta margem, transporte, custo de produção e custo final. Sem o visto, oculta essas quatro colunas e mantém apenas a designação/código e as dosagens, no layout do Excel original.</div></div>
       </div>
-      <div class="sub" style="margin:8px 0">A importação utiliza automaticamente a folha com a data mais recente no Excel. Os preços e os custos operacionais podem ser editados no separador “Preços dos materiais”.</div>
+      <div class="sub" style="margin:8px 0">A importação atualiza as composições pelo código e mantém margens e transportes; antes de gravar, mostra o resumo das diferenças. Utiliza automaticamente a folha com a data mais recente no Excel. Os preços e os custos operacionais podem ser editados no separador “Preços dos materiais”.</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0"><div id="concreteSelectionStatus" class="sub">Modo lista completa: assinala os betões que queres e depois clica em “Mostrar apenas os betões com visto”.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="primary" id="concreteAddNewComposition">+ Adicionar composição nova</button><button type="button" class="secondary" id="concreteToggleSelectedView">Mostrar apenas os betões com visto</button><button type="button" class="secondary" id="concreteClearSelection">Limpar todos os vistos</button></div></div>
       <div id="concreteSummary" class="breakdown-summary"></div>
       <div id="concreteCompositionScroller" class="concrete-composition-scroller" style="border:1px solid var(--line);border-radius:12px">
@@ -523,7 +523,6 @@ body.concrete-focus #concretePanel{width:100%;max-width:none!important}
         <div class="formgrid" style="margin-bottom:10px">
           <div><label for="planningMonthFilter">Consultar mês</label><input id="planningMonthFilter" type="month"></div>
           <div><label for="planningClientImport">Importar clientes e obras (Excel ou CSV)</label><input id="planningClientImport" type="file" accept=".xlsx,.xls,.csv"></div>
-          <div><label for="planningTypeImport">Importar tipos de betão do Primavera (Excel ou CSV)</label><input id="planningTypeImport" type="file" accept=".xlsx,.xls,.csv"><div class="sub" id="planningTypeCount"></div></div>
         </div>
         <div class="planning-entry-wrap" id="planningEntryPanel" hidden>
           <div style="padding:8px 9px 2px;font-weight:650">Pedido para o dia <input id="planningDate" type="date" readonly style="max-width:170px;margin-left:6px"></div>
@@ -710,7 +709,6 @@ const SYNC_KINDS={
   extraMaterials:{get:()=>simulatorExtraLibrary,key:()=>SIM_MATERIAL_LIBRARY_KEY,concrete:true},
   planningRecords:{get:()=>planningRecords,key:()=>PLANNING_RECORDS_KEY,concrete:true},
   planningClients:{get:()=>planningClients,key:()=>PLANNING_CLIENTS_KEY,concrete:true},
-  planningConcreteTypes:{get:()=>planningConcreteTypes,key:()=>PLANNING_TYPES_KEY,concrete:true},
   studyArchive:{get:()=>studyArchive,key:()=>STUDY_ARCHIVE_KEY,concrete:true,iso:true},
   studyManualCompositions:{get:()=>studyManualCompositions,key:()=>STUDY_MANUAL_COMPOSITIONS_KEY,concrete:true},
   simulatorArchive:{get:()=>simulatorArchive,key:()=>SIMULATOR_ARCHIVE_KEY,concrete:true}
@@ -2034,11 +2032,10 @@ const concreteMaterialMeta=[
  ['serenis','Chryso SERENIS','kg/m³','€/kg'],['plast700','Chryso Plast 700','kg/m³','€/kg'],
  ['optima88','Chryso Optima 88','kg/m³','€/kg'],['tard33','Chryso TARD33','kg/m³','€/kg']
 ];
-function getConcreteBackup(){return {selection:{codes:[...concreteSelectedCodes],only:concreteSelectedOnly,updatedAt:concreteSelectionAt},compositions:concreteCompositions,compositionsUpdatedAt:(()=>{try{return Number(localStorage.getItem(CONCRETE_DATA_UPDATED_KEY))||0}catch(e){return 0}})(),costs:concreteCosts,priceHistory:concretePriceHistory,costsUpdatedAt:(()=>{try{return Number(localStorage.getItem(COSTS_UPDATED_KEY))||0}catch(e){return 0}})(),extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[]),planningConcreteTypes:(typeof planningConcreteTypes!=='undefined'?planningConcreteTypes:[]),studyArchive:(typeof studyArchive!=='undefined'?studyArchive:[]),studyManualCompositions:(typeof studyManualCompositions!=='undefined'?studyManualCompositions:[]),simulatorArchive:(typeof simulatorArchive!=='undefined'?simulatorArchive:[])};}
+function getConcreteBackup(){return {selection:{codes:[...concreteSelectedCodes],only:concreteSelectedOnly,updatedAt:concreteSelectionAt},compositions:concreteCompositions,compositionsUpdatedAt:(()=>{try{return Number(localStorage.getItem(CONCRETE_DATA_UPDATED_KEY))||0}catch(e){return 0}})(),costs:concreteCosts,priceHistory:concretePriceHistory,costsUpdatedAt:(()=>{try{return Number(localStorage.getItem(COSTS_UPDATED_KEY))||0}catch(e){return 0}})(),extraMaterials:(typeof simulatorExtraLibrary!=='undefined'?simulatorExtraLibrary:[]),planningRecords:(typeof planningRecords!=='undefined'?planningRecords:[]),planningClients:(typeof planningClients!=='undefined'?planningClients:[]),studyArchive:(typeof studyArchive!=='undefined'?studyArchive:[]),studyManualCompositions:(typeof studyManualCompositions!=='undefined'?studyManualCompositions:[]),simulatorArchive:(typeof simulatorArchive!=='undefined'?simulatorArchive:[])};}
 function applyConcreteBackup(data){
   if(Array.isArray(data.planningRecords)&&typeof planningRecords!=='undefined'){planningRecords=data.planningRecords;try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));}catch(e){}}
   if(Array.isArray(data.planningClients)&&typeof planningClients!=='undefined'){planningClients=data.planningClients;try{localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){}}
-  if(Array.isArray(data.planningConcreteTypes)&&typeof planningConcreteTypes!=='undefined'){planningConcreteTypes=data.planningConcreteTypes;try{localStorage.setItem(PLANNING_TYPES_KEY,JSON.stringify(planningConcreteTypes));}catch(e){}}
   if(Array.isArray(data.studyArchive)&&typeof studyArchive!=='undefined'){studyArchive=data.studyArchive;try{localStorage.setItem(STUDY_ARCHIVE_KEY,JSON.stringify(studyArchive));}catch(e){console.error('Não foi possível guardar os estudos sincronizados localmente:',e)}if(typeof studyRenderArchive==='function')studyRenderArchive();}
   if(Array.isArray(data.studyManualCompositions)&&typeof studyManualCompositions!=='undefined'){studyManualCompositions=data.studyManualCompositions;try{localStorage.setItem(STUDY_MANUAL_COMPOSITIONS_KEY,JSON.stringify(studyManualCompositions));}catch(e){console.error('Não foi possível guardar as composições manuais sincronizadas:',e)}if(typeof studyRenderPicker==='function')studyRenderPicker();}
   // Os dados recebidos já vêm juntos com os locais (mergeSnapshots); aqui só são aplicados.
@@ -2973,41 +2970,49 @@ function importConcreteExcel(file){
    if(idx.cementII<0 && idx.cementI<0){
     throw new Error('Não consegui identificar os cabeçalhos dos cimentos na folha '+sheetName+'. Para evitar atribuir uma dosagem ao cimento errado, confirma que os cabeçalhos CEM II/A-L 42,5R e CEM I 52,5R estão visíveis na linha dos cabeçalhos.');
    }
-   // Substituição integral: a importação não herda qualquer dado da biblioteca antiga.
-   const incomingByCode=new Map(),duplicateCodes=[],defaultMargin=usualValue('margin'),defaultTransport=usualValue('transport');
+   // Atualização pelo código: mudam a designação e as quantidades. Margem, transporte, observações e materiais extra ficam como estão.
+   const materials=concreteMaterialMeta.map(([k])=>k),missing=concreteMaterialMeta.filter(([k])=>!(idx[k]>=0));
+   const incoming=new Map(),duplicateCodes=[],byCode=new Map(concreteCompositions.map(c=>[String(c.code||'').trim().toLowerCase(),c]));
    for(let i=headerRow+1;i<matrix.length;i++){
-    const row=matrix[i]||[],code=idx.code>=0?row[idx.code]:null,name=idx.name>=0?row[idx.name]:null;
-    if(!code&&!name)continue;
-    const codeText=String(code||'').trim();if(!codeText)continue;
-    if(incomingByCode.has(codeText)){duplicateCodes.push(codeText);continue}
-    const c={code:codeText,name:String(name||'').trim(),margin:defaultMargin,transport:defaultTransport,extra1Name:'',extra1Price:0,extra1Qty:0,extra2Name:'',extra2Price:0,extra2Qty:0};
-    Object.keys(idx).filter(k=>!['code','name'].includes(k)).forEach(k=>{const j=idx[k];c[k]=j>=0?parseExcelQuantity(row[j]):0});
-    incomingByCode.set(codeText,c);
+    const row=matrix[i]||[],code=String(row[idx.code]??'').trim(),name=String(row[idx.name]??'').replace(/\s+/g,' ').trim();
+    if(!code||!name)continue;
+    const key=code.toLowerCase();if(incoming.has(key)){duplicateCodes.push(code);continue;}
+    const c={code,name};materials.forEach(k=>{c[k]=idx[k]>=0?parseExcelQuantity(row[idx[k]]):0;});
+    // Sem a coluna no Excel, a massa volúmica é a soma das quantidades, como na lista original.
+    c.density=(idx.density>=0&&parseExcelQuantity(row[idx.density]))||Number(materials.reduce((n,k)=>n+c[k],0).toFixed(2));
+    if(idx.waterBinder>=0&&parseExcelQuantity(row[idx.waterBinder]))c.waterBinder=parseExcelQuantity(row[idx.waterBinder]);
+    incoming.set(key,c);
    }
-   if(!incomingByCode.size)throw new Error('Não encontrei composições com uma referência válida.');
-   const fillerHeaderFound=idx.filler>=0;
-   const previousCount=concreteCompositions.length;
-   const removedCount=previousCount;
-   const preview=[
-    'PRÉ-VISUALIZAÇÃO — SUBSTITUIÇÃO INTEGRAL ('+sheetName+')',
-    '',
-    'Composições a importar: '+incomingByCode.size,
-    'Registos atualmente existentes que serão apagados: '+previousCount,
-    'Referências duplicadas no Excel ignoradas: '+duplicateCodes.length,
-    'Coluna de Filer identificada: '+(fillerHeaderFound?'Sim':'Não — as quantidades de Filer serão importadas a zero'),
-    '',
-    'A lista atual será apagada integralmente e substituída apenas pelas linhas válidas deste Excel.',
-    'Não serão preservadas margens, transportes, materiais extra, observações ou outras configurações da lista anterior.',
-    'As composições importadas recebem as condições comerciais predefinidas (margem '+defaultMargin+'% e transporte '+defaultTransport+' €/m³).',
-    '',
-    'Esta operação não pode ser desfeita automaticamente. Queres continuar?'
-   ].join('\n');
-   if(!confirm(preview))return;
-   // A biblioteca geral passa a conter exclusivamente a nova tabela importada.
-   concreteCompositions=Array.from(incomingByCode.values());
-   saveConcreteData();
+   if(!incoming.size)throw new Error('Não encontrei composições com código e designação.');
+   const defaultMargin=usualValue('margin'),defaultTransport=usualValue('transport');
+   const added=[],changed=[],zeroed=new Set(),updated=new Map();
+   incoming.forEach((x,key)=>{
+    const old=byCode.get(key);
+    if(!old){
+     const c={...x,margin:defaultMargin,transport:defaultTransport,extra1Name:'',extra1Price:0,extra1Qty:0,extra2Name:'',extra2Price:0,extra2Qty:0};
+     if(!c.waterBinder)c.waterBinder=calculateWaterBinderRatio(c);added.push(c);return;
+    }
+    const quantities=materials.some(k=>Math.abs((Number(old[k])||0)-x[k])>0.0001);
+    if(!quantities&&String(old.name||'').replace(/\s+/g,' ').trim()===x.name)return;
+    missing.forEach(([k])=>{if(Number(old[k])>0)zeroed.add(old.code);});
+    const c={...old,...x,code:old.code};if(quantities&&!x.waterBinder)c.waterBinder=calculateWaterBinderRatio(c);
+    changed.push(c);updated.set(old,c);
+   });
+   const absent=concreteCompositions.filter(c=>!incoming.has(String(c.code||'').trim().toLowerCase()));
+   const some=list=>list.slice(0,12).join(', ')+(list.length>12?' e mais '+(list.length-12):'');
+   if(!added.length&&!changed.length&&!absent.length){alert('As composições do programa já estão iguais às deste Excel.');return;}
+   const lines=['ATUALIZAR COMPOSIÇÕES ('+sheetName+')','','No Excel: '+incoming.size+' composições','Iguais: '+(incoming.size-added.length-changed.length)];
+   lines.push('Alteradas: '+changed.length+(changed.length?' ('+some(changed.map(c=>c.code))+')':''),'Novas: '+added.length+(added.length?' ('+some(added.map(c=>c.code))+')':''));
+   if(duplicateCodes.length)lines.push('Códigos repetidos no Excel, ignorados: '+some(duplicateCodes));
+   if(zeroed.size)lines.push('','Atenção: o Excel não tem coluna para '+missing.map(([,label])=>label).join(', ')+'. Essas quantidades passam a zero em: '+some([...zeroed]));
+   lines.push('','As margens, os transportes e as observações mantêm-se. As novas ficam com margem '+defaultMargin+'% e transporte '+defaultTransport+' €/m³.','','Continuar?');
+   if(!confirm(lines.join('\n')))return;
+   const remove=absent.length>0&&confirm(absent.length+' composição(ões) do programa não estão neste Excel:\n'+absent.map(c=>c.code).join(', ')+'\n\nOK: apagar estas composições do programa.\nCancelar: mantê-las.');
+   const gone=new Set(remove?absent:[]);
+   concreteCompositions=[...concreteCompositions.filter(c=>!gone.has(c)).map(c=>updated.get(c)||c),...added];
+   saveConcreteData();renderPlanningConcrete();
    if(cloudUser&&cloudReady){flushCloudSave().catch(err=>{console.error('Falha ao guardar a biblioteca importada na nuvem:',err);cloudStatus('Lista importada neste dispositivo, mas a sincronização falhou: '+(err.message||'erro de ligação'));alert('A lista foi importada neste dispositivo, mas não foi possível guardá-la na nuvem. Verifica a ligação e volta a sincronizar.');});}
-   alert('Substituição integral concluída.\n\nComposições importadas: '+concreteCompositions.length+'\nRegistos anteriores apagados: '+removedCount+(duplicateCodes.length?'\nReferências duplicadas ignoradas: '+duplicateCodes.length:'')+'.\n\nA biblioteca geral contém agora apenas as composições deste Excel.');
+   alert('Composições atualizadas: '+changed.length+' alteradas, '+added.length+' novas, '+gone.size+' apagadas. O programa tem agora '+concreteCompositions.length+' composições, as mesmas que aparecem no planeamento.');
   }catch(err){alert('Não foi possível importar as composições: '+err.message)}
  };reader.readAsArrayBuffer(file);
 }
@@ -3591,19 +3596,18 @@ if(typeof studyRenderManualSourceOptions==='function')studyRenderManualSourceOpt
 })();
 
 // Planeamento de Betão
-const PLANNING_RECORDS_KEY='restradasPlaneamentoBetaoPedidosV1',PLANNING_CLIENTS_KEY='restradasPlaneamentoBetaoClientesV1',PLANNING_TYPES_KEY='restradasPlaneamentoBetaoTiposV1';
-let planningRecords=[],planningClients=[],planningConcreteTypes=[],planningEditingId=null,planningActiveDay=null;
+const PLANNING_RECORDS_KEY='restradasPlaneamentoBetaoPedidosV1',PLANNING_CLIENTS_KEY='restradasPlaneamentoBetaoClientesV1';
+let planningRecords=[],planningClients=[],planningEditingId=null,planningActiveDay=null;
 const planningEntryPanel=$('planningEntryPanel');
 try{const x=JSON.parse(localStorage.getItem(PLANNING_RECORDS_KEY)||'[]');if(Array.isArray(x))planningRecords=x;}catch(e){}
 try{const x=JSON.parse(localStorage.getItem(PLANNING_CLIENTS_KEY)||'[]');if(Array.isArray(x))planningClients=x;}catch(e){}
-try{const x=JSON.parse(localStorage.getItem(PLANNING_TYPES_KEY)||'[]');if(Array.isArray(x))planningConcreteTypes=x;}catch(e){}
-function savePlanningData(){try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));localStorage.setItem(PLANNING_TYPES_KEY,JSON.stringify(planningConcreteTypes));}catch(e){console.error('Erro ao guardar planeamento:',e);alert('Não foi possível guardar os dados localmente. Verifica o espaço disponível no navegador.');return false;}if(typeof queueCloudSave==='function')queueCloudSave();return true;}
+function savePlanningData(){try{localStorage.setItem(PLANNING_RECORDS_KEY,JSON.stringify(planningRecords));localStorage.setItem(PLANNING_CLIENTS_KEY,JSON.stringify(planningClients));}catch(e){console.error('Erro ao guardar planeamento:',e);alert('Não foi possível guardar os dados localmente. Verifica o espaço disponível no navegador.');return false;}if(typeof queueCloudSave==='function')queueCloudSave();return true;}
 function pEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function renderPlanningClients(){const sel=$('planningClient');if(!sel)return;const cur=sel.value;sel.innerHTML='<option value="">Selecionar cliente…</option>'+planningClients.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).map(c=>`<option value="${pEsc(c.id)}">${pEsc(c.name)}${c.nif?' · NIF '+pEsc(c.nif):''}</option>`).join('');if(planningClients.some(c=>c.id===cur))sel.value=cur;renderPlanningWorks();renderPlanningClientLibrary();}
 function renderPlanningWorks(){const sel=$('planningWork');if(!sel)return;const c=planningClients.find(x=>x.id===$('planningClient').value),cur=sel.value,allWorks=c?(c.works||[]):[],seen=new Set(),works=[];allWorks.forEach(w=>{const key=[w.name||'',w.location||''].map(v=>String(v).trim().toLocaleLowerCase('pt-PT')).join('|');if(!seen.has(key)){seen.add(key);works.push(w);}});sel.innerHTML='<option value="">Selecionar local…</option>'+works.map(w=>`<option value="${pEsc(w.id)}">${pEsc(w.name)}${w.location?' — '+pEsc(w.location):''}</option>`).join('');if(works.some(w=>w.id===cur))sel.value=cur;else if(works.length===1)sel.value=works[0].id;}
-// Tipos de betão disponíveis para um pedido: os da proposta do cliente e os da lista importada do Primavera.
+// Tipos de betão disponíveis para um pedido: os da proposta do cliente e os das composições do programa.
 function planningConcreteGroups(c){
- const groups=[['Proposta deste cliente',(c?.proposalConcrete||[]).map((x,i)=>({id:x.id||String(i),name:x.name,code:''}))],['Lista do Primavera',planningConcreteTypes.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-PT',{numeric:true}))]];
+ const groups=[['Proposta deste cliente',(c?.proposalConcrete||[]).map((x,i)=>({id:x.id||String(i),name:x.name,code:''}))],['Composições do programa',concreteCompositions.filter(x=>String(x?.code||'').trim()).map(x=>({id:String(x.code).trim(),code:String(x.code).trim(),name:x.name||''})).sort((a,b)=>a.code.localeCompare(b.code,'pt-PT',{numeric:true}))]];
  // Um pedido antigo mantém o seu betão, mesmo que este já não esteja em nenhuma lista.
  const r=planningEditingId&&planningRecords.find(x=>x.id===planningEditingId);
  if(r&&r.clientId===c?.id&&r.concreteCode&&!groups.some(([,l])=>l.some(x=>x.id===r.concreteCode)))groups.push(['Já não está na lista',[{id:r.concreteCode,name:r.concreteName,code:r.concreteRef||''}]]);
@@ -3612,9 +3616,8 @@ function planningConcreteGroups(c){
 function renderPlanningConcrete(){
  const sel=$('planningConcrete');if(!sel)return;
  const cur=sel.value,c=planningClients.find(x=>x.id===$('planningClient')?.value),groups=c?planningConcreteGroups(c):[];
- sel.innerHTML='<option value="">'+(!c?'Selecionar tipo de betão…':groups.length?'Selecionar betão…':'Sem betões: importa a lista ou a proposta')+'</option>'+groups.map(([label,items])=>`<optgroup label="${pEsc(label)}">${items.map(x=>`<option value="${pEsc(x.id)}">${pEsc((x.code?x.code+' · ':'')+x.name)}</option>`).join('')}</optgroup>`).join('');
+ sel.innerHTML='<option value="">'+(!c?'Selecionar tipo de betão…':groups.length?'Selecionar betão…':'Sem betões: não há composições no programa')+'</option>'+groups.map(([label,items])=>`<optgroup label="${pEsc(label)}">${items.map(x=>`<option value="${pEsc(x.id)}">${pEsc((x.code?x.code+' · ':'')+x.name)}</option>`).join('')}</optgroup>`).join('');
  if([...sel.options].some(o=>o.value===cur))sel.value=cur;
- $('planningTypeCount').textContent=planningConcreteTypes.length?`${planningConcreteTypes.length} tipo(s) de betão na lista.`:'Ainda sem lista. Colunas: Artigo (ou Código) e Descrição.';
 }
 function renderPlanningClientLibrary(){const el=$('planningClientLibrary');if(!el)return;el.innerHTML=planningClients.length?planningClients.map(c=>`<div class="task record" style="margin:8px 0;padding:9px;border:1px solid var(--line);border-radius:9px"><div style="flex:1"><strong>${pEsc(c.name)}</strong><div class="sub">${c.code?'Código '+pEsc(c.code)+' · ':''}NIF: ${pEsc(c.nif||'—')} · ${(c.works||[]).length} obra(s) · ${(c.proposalConcrete||[]).length} tipo(s) de betão na proposta</div><div class="sub">${(c.works||[]).map(w=>pEsc(w.name)+(w.location?' — '+pEsc(w.location):'')).join(' | ')}</div><div class="sub">${c.proposalFileName?'Proposta: '+pEsc(c.proposalFileName):'Sem proposta importada'}</div></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label class="button secondary" style="cursor:pointer">Importar proposta Excel<input type="file" accept=".xlsx,.xls" data-proposal-client="${pEsc(c.id)}" style="display:none"></label><button type="button" class="secondary" data-paddwork="${pEsc(c.id)}">+ Obra</button></div></div>`).join(''):'<div class="sub">Biblioteca vazia. Importa um Excel ou adiciona um cliente e obra.</div>';}
 function planningTimeMinutes(value){
@@ -3676,7 +3679,7 @@ function renderPlanning(){renderPlanningClients();renderProposalClientCount();re
 function resetPlanning(){planningEditingId=null;['planningTruck','planningTime','planningQty','planningNotes'].forEach(id=>$(id).value='');$('planningLoaded').value='0';$('planningClient').value='';$('planningWork').innerHTML='<option value="">Selecionar local…</option>';$('planningConcrete').innerHTML='<option value="">Selecionar tipo de betão…</option>';$('planningSave').textContent='+';$('planningSave').title='Adicionar pedido';$('planningCancelEdit').classList.add('hidden');}
 $('planningClient').addEventListener('change',()=>{renderPlanningWorks();renderPlanningConcrete();});
 $('planningToggleLibrary').addEventListener('click',()=>{const p=$('planningLibraryPanel'),show=p.hidden;p.hidden=!show;$('planningToggleLibrary').textContent=show?'Ocultar biblioteca de clientes':'Mostrar biblioteca de clientes';$('planningToggleLibrary').setAttribute('aria-expanded',String(show));});
-$('planningQuickAddClient').addEventListener('click',()=>{const name=prompt('Nome do cliente:');if(!name||!name.trim())return;const address=prompt('Morada / local de obra:')||'';let c=planningClients.find(x=>x.name.trim().toLocaleLowerCase('pt-PT')===name.trim().toLocaleLowerCase('pt-PT'));if(!c){c={id:'cli-'+Date.now(),name:name.trim(),nif:'',works:[],proposalConcrete:[]};planningClients.push(c);}c.works=c.works||[];if(address.trim()&&!c.works.some(w=>(w.name||'').trim().toLocaleLowerCase('pt-PT')===address.trim().toLocaleLowerCase('pt-PT'))){c.works.push({id:'work-'+Date.now(),name:address.trim(),location:''});}savePlanningData();renderPlanningClients();$('planningClient').value=c.id;renderPlanningWorks();renderPlanningConcrete();if(!planningConcreteGroups(c).length){$('planningLibraryPanel').hidden=false;$('planningToggleLibrary').textContent='Ocultar biblioteca de clientes';$('planningToggleLibrary').setAttribute('aria-expanded','true');alert('Cliente adicionado. Para disponibilizar os tipos de betão, importa a lista de betões do Primavera ou a proposta deste cliente na biblioteca.');}});
+$('planningQuickAddClient').addEventListener('click',()=>{const name=prompt('Nome do cliente:');if(!name||!name.trim())return;const address=prompt('Morada / local de obra:')||'';let c=planningClients.find(x=>x.name.trim().toLocaleLowerCase('pt-PT')===name.trim().toLocaleLowerCase('pt-PT'));if(!c){c={id:'cli-'+Date.now(),name:name.trim(),nif:'',works:[],proposalConcrete:[]};planningClients.push(c);}c.works=c.works||[];if(address.trim()&&!c.works.some(w=>(w.name||'').trim().toLocaleLowerCase('pt-PT')===address.trim().toLocaleLowerCase('pt-PT'))){c.works.push({id:'work-'+Date.now(),name:address.trim(),location:''});}savePlanningData();renderPlanningClients();$('planningClient').value=c.id;renderPlanningWorks();renderPlanningConcrete();if(!planningConcreteGroups(c).length){$('planningLibraryPanel').hidden=false;$('planningToggleLibrary').textContent='Ocultar biblioteca de clientes';$('planningToggleLibrary').setAttribute('aria-expanded','true');alert('Cliente adicionado. Para disponibilizar os tipos de betão, adiciona composições ao programa ou importa a proposta deste cliente na biblioteca.');}});
 $('planningAddClientWork').addEventListener('click',()=>{const name=$('planningNewClient').value.trim(),nif=$('planningNewNif').value.trim(),work=$('planningNewWork').value.trim(),loc=$('planningNewWorkLocation').value.trim();if(!name){alert('Indica o nome do cliente.');return;}let c=planningClients.find(x=>nif&&String(x.nif).replace(/\s/g,'')===nif.replace(/\s/g,''))||planningClients.find(x=>x.name.trim().toLocaleLowerCase('pt-PT')===name.toLocaleLowerCase('pt-PT'));if(!c){c={id:'cli-'+Date.now(),name,nif,works:[]};planningClients.push(c);}else{c.name=name;if(nif)c.nif=nif;c.works=c.works||[];}if(work&&!c.works.some(w=>w.name.toLowerCase()===work.toLowerCase()))c.works.push({id:'work-'+Date.now(),name:work,location:loc});savePlanningData();['planningNewClient','planningNewNif','planningNewWork','planningNewWorkLocation'].forEach(id=>$(id).value='');renderPlanningClients();$('planningClient').value=c.id;renderPlanningWorks();});
 $('planningSave').addEventListener('click',()=>{const date=$('planningDate').value,c=planningClients.find(x=>x.id===$('planningClient').value),w=c&&(c.works||[]).find(x=>x.id===$('planningWork').value),item=c&&planningConcreteGroups(c).flatMap(([,l])=>l).find(x=>x.id===$('planningConcrete').value),qty=Number($('planningQty').value),loaded=Number($('planningLoaded').value||0);if(!date||!c||!w||!item||!Number.isFinite(qty)||qty<=0||!Number.isFinite(loaded)||loaded<0){alert('Preenche data, cliente, obra, tipo de betão e quantidades válidas.');return;}const r={id:planningEditingId||('pedido-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)),date,truck:$('planningTruck').value.trim(),time:$('planningTime').value,clientId:c.id,clientName:c.name,nif:c.nif,workId:w.id,workName:w.name,concreteCode:item.id||'',concreteRef:item.code||'',concreteName:item.name,qty,loaded,notes:$('planningNotes').value.trim()};if(planningEditingId){const i=planningRecords.findIndex(x=>x.id===planningEditingId);if(i>=0)planningRecords[i]=r;}else planningRecords.push(r);if(!savePlanningData())return;resetPlanning();renderPlanningList();});
 $('planningCancelEdit').addEventListener('click',()=>{resetPlanning();planningActiveDay=null;renderPlanningList();});$('planningMonthFilter').addEventListener('change',()=>{planningActiveDay=null;renderPlanningList();});
@@ -3769,46 +3772,14 @@ function addToClientLibrary(library,entries){
  });
  return added;
 }
-async function readListSheets(file){
+async function readClientFile(file){
  const buffer=await file.arrayBuffer();let wb;
  if(/\.csv$/i.test(file.name)){
   let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch(e){text=new TextDecoder('windows-1252').decode(buffer);}
   wb=XLSX.read(text.replace(/^\uFEFF/,''),{type:'string',raw:true});
  }else wb=XLSX.read(buffer,{type:'array'});
- return wb.SheetNames.map(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}));
+ return wb.SheetNames.flatMap(n=>readClientRows(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''})));
 }
-async function readClientFile(file){return (await readListSheets(file)).flatMap(readClientRows);}
-// Lista de artigos do Primavera: só o código e a descrição. Preços e custos nunca são lidos.
-function readConcreteTypeRows(rows){
- for(let i=0;i<Math.min(rows.length,20);i++){
-  const titles=rows[i].map(v=>clientKey(v).replace(/[.:*]/g,'')),code=titles.findIndex(t=>/^(artigo|codigo|cod|referencia|ref)( (do )?artigo)?$/.test(t));
-  const name=titles.findIndex((t,c)=>c!==code&&/^(descricao|designacao|nome|tipo (de )?betao|betao)\b/.test(t));if(name<0)continue;
-  const cell=(row,c)=>c<0?'':String(row[c]??'').replace(/\s+/g,' ').trim();
-  return rows.slice(i+1).map(row=>({code:cell(row,code),name:cell(row,name)})).filter(x=>x.name);
- }
- return [];
-}
-// Os artigos da central têm código "BET.…", mesmo quando são argamassa, goma ou betonilha.
-function isConcreteType(x){return /^bet[.\-_ ]/.test(clientKey(x.code))||/\bbet(ao|oes)\b|\bc ?\d{1,2} ?\/ ?\d{2,3}\b/.test(clientKey(x.name));}
-async function importConcreteTypes(input){
- const file=input.files?.[0];if(!file)return;
- try{
-  if(!window.XLSX){alert('Não foi possível carregar o leitor de Excel. Verifica a ligação à internet e tenta novamente.');return;}
-  const all=(await readListSheets(file)).flatMap(readConcreteTypeRows),found=new Map();
-  all.filter(isConcreteType).forEach(x=>{const key=clientKey(x.code||x.name);if(!found.has(key))found.set(key,x);});
-  if(!found.size){alert(all.length?`Li ${all.length} artigo(s), mas nenhum parece ser betão (por exemplo "C25/30" ou "Betão" na descrição).`:'Não encontrei artigos neste ficheiro. A primeira linha deve ter os títulos das colunas, por exemplo: Artigo e Descrição.');return;}
-  const old=new Map(planningConcreteTypes.map(x=>[clientKey(x.code||x.name),x])),next=[];let added=0,changed=0;
-  found.forEach((x,key)=>{const o=old.get(key);if(!o){added++;next.push({id:libraryId('bet-',key,next),code:x.code,name:x.name});}else{if(o.name!==x.name)changed++;next.push({...o,code:x.code,name:x.name});}});
-  const removed=[...old.keys()].filter(k=>!found.has(k)).length,ignored=all.filter(x=>!isConcreteType(x)).length;
-  if(!added&&!changed&&!removed){alert('A lista de betões já está igual à deste ficheiro.');return;}
-  const sample=[...found.values()].slice(0,5).map(x=>'• '+(x.code?x.code+' · ':'')+x.name).join('\n');
-  if(!confirm(`A lista de betões vai ficar igual à deste ficheiro:\n${found.size} tipo(s) de betão\n${added} novo(s), ${changed} com nome alterado, ${removed} retirado(s)\n${ignored} artigo(s) ignorado(s) por não parecerem betão\n\nPrimeiros:\n${sample}\n\nOs pedidos já registados não mudam. Continuar?`))return;
-  const previous=planningConcreteTypes;planningConcreteTypes=next;
-  if(!savePlanningData()){planningConcreteTypes=previous;return;}
-  renderPlanningConcrete();alert(`Lista importada: ${next.length} tipo(s) de betão.`);
- }catch(err){console.error('Erro ao importar betões:',err);alert('Erro ao importar a lista: '+err.message);}finally{input.value='';}
-}
-$('planningTypeImport').addEventListener('change',e=>importConcreteTypes(e.target));
 async function importClientFile(input){
  const file=input.files?.[0];if(!file)return;
  try{
