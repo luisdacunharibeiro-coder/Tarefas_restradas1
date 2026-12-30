@@ -3788,17 +3788,18 @@ function readConcreteTypeRows(rows){
  }
  return [];
 }
-function isConcreteName(v){const k=clientKey(v);return /\bbet(ao|oes)\b|\bc ?\d{1,2} ?\/ ?\d{2,3}\b/.test(k);}
+// Os artigos da central têm código "BET.…", mesmo quando são argamassa, goma ou betonilha.
+function isConcreteType(x){return /^bet[.\-_ ]/.test(clientKey(x.code))||/\bbet(ao|oes)\b|\bc ?\d{1,2} ?\/ ?\d{2,3}\b/.test(clientKey(x.name));}
 async function importConcreteTypes(input){
  const file=input.files?.[0];if(!file)return;
  try{
   if(!window.XLSX){alert('Não foi possível carregar o leitor de Excel. Verifica a ligação à internet e tenta novamente.');return;}
   const all=(await readListSheets(file)).flatMap(readConcreteTypeRows),found=new Map();
-  all.filter(x=>isConcreteName(x.name)).forEach(x=>{const key=clientKey(x.code||x.name);if(!found.has(key))found.set(key,x);});
+  all.filter(isConcreteType).forEach(x=>{const key=clientKey(x.code||x.name);if(!found.has(key))found.set(key,x);});
   if(!found.size){alert(all.length?`Li ${all.length} artigo(s), mas nenhum parece ser betão (por exemplo "C25/30" ou "Betão" na descrição).`:'Não encontrei artigos neste ficheiro. A primeira linha deve ter os títulos das colunas, por exemplo: Artigo e Descrição.');return;}
   const old=new Map(planningConcreteTypes.map(x=>[clientKey(x.code||x.name),x])),next=[];let added=0,changed=0;
   found.forEach((x,key)=>{const o=old.get(key);if(!o){added++;next.push({id:libraryId('bet-',key,next),code:x.code,name:x.name});}else{if(o.name!==x.name)changed++;next.push({...o,code:x.code,name:x.name});}});
-  const removed=[...old.keys()].filter(k=>!found.has(k)).length,ignored=all.filter(x=>!isConcreteName(x.name)).length;
+  const removed=[...old.keys()].filter(k=>!found.has(k)).length,ignored=all.filter(x=>!isConcreteType(x)).length;
   if(!added&&!changed&&!removed){alert('A lista de betões já está igual à deste ficheiro.');return;}
   const sample=[...found.values()].slice(0,5).map(x=>'• '+(x.code?x.code+' · ':'')+x.name).join('\n');
   if(!confirm(`A lista de betões vai ficar igual à deste ficheiro:\n${found.size} tipo(s) de betão\n${added} novo(s), ${changed} com nome alterado, ${removed} retirado(s)\n${ignored} artigo(s) ignorado(s) por não parecerem betão\n\nPrimeiros:\n${sample}\n\nOs pedidos já registados não mudam. Continuar?`))return;
